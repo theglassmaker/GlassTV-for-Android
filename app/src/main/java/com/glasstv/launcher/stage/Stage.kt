@@ -1,8 +1,8 @@
 package com.glasstv.launcher.stage
 
 import android.content.Context
-import com.glasstv.launcher.R
 import com.glasstv.launcher.data.LauncherStore
+import com.glasstv.launcher.data.SoundKind
 import com.glasstv.launcher.gl.Frame
 import com.glasstv.launcher.gl.Painter
 import com.glasstv.launcher.look.Face
@@ -18,18 +18,18 @@ import kotlin.math.min
 enum class Press(val dx: Int = 0, val dy: Int = 0) { LEFT(-1, 0), RIGHT(1, 0), UP(0, -1), DOWN(0, 1), OK, HOLD, BACK, HOME, CONTROL, PLAY; val arrow get() = dx != 0 || dy != 0 }
 
 /** What can be heard, and what it's in. */
-enum class Sound(val file: Int = 0) {
+enum class Sound {
     /** From one thing to the next, and when there's nothing further that way. */
-    MOVE(R.raw.sound_move), EDGE(R.raw.sound_edge),
+    MOVE, EDGE,
     /** A press that does something right there. */
-    TAP(R.raw.sound_tap),
+    TAP,
     /** Something comes up, or goes away again. */
-    OPEN(R.raw.sound_open), BACK(R.raw.sound_back),
+    OPEN, BACK,
     /** An app opens. */
-    LAUNCH(R.raw.sound_launch),
-    ON(R.raw.sound_on), OFF(R.raw.sound_off),
+    LAUNCH,
+    ON, OFF,
     /** Picked up to be moved, and put down. */
-    LIFT(R.raw.sound_lift), DROP(R.raw.sound_drop),
+    LIFT, DROP,
     NONE
 }
 
@@ -49,8 +49,10 @@ interface Host {
     fun stopTyping()
     /** What the remote's on now, for whoever's having it read to them. */
     fun landed(what: String)
-    /** Something to be heard: a little higher or lower than it's written ([rate]), and from which [side], -1 to 1. */
-    fun sound(what: Sound, rate: Float, side: Float) = Unit
+    /** Something to be heard: a little higher or lower than it's written ([rate]), and from which [side], -1 to 1. [of]: the kind it's heard in, if not the one that's chosen. */
+    fun sound(what: Sound, rate: Float, side: Float, of: SoundKind? = null) = Unit
+    /** What a kind of sound is like, for whoever has just chosen it, or how loud it is. */
+    fun preview(of: SoundKind) = Unit
     /** There'll be something to draw in [seconds]. */
     fun wakeIn(seconds: Float) = Unit
     /** Whether the TV should stay on by itself, without its own screensaver. */
@@ -235,7 +237,7 @@ class Stage(val context: Context, val store: LauncherStore, val host: Host, val 
     /** What this press sounds like. The first to say is right, and if nobody does, it goes by what came of it. */
     fun hear(w: Sound) { if (heard == null) heard = w }
     /** Heard now, whether there's been a press or not. */
-    fun sound(w: Sound) { if (w != Sound.NONE) host.sound(w, if (w == Sound.MOVE) (1 - .07f * kotlin.math.ln(big / 9000f)).coerceIn(.9f, 1.15f) else 1f, (hx - 480) / 480) }
+    fun sound(w: Sound, of: SoundKind? = null) { if (w != Sound.NONE) host.sound(w, if (w == Sound.MOVE) (1 - .07f * kotlin.math.ln(big / 9000f)).coerceIn(.9f, 1.15f) else 1f, (hx - 480) / 480, of) }
     /** The remote's on something else now: [what], whose middle is at [x], and which is [w] by [h]. */
     fun landed(what: String, x: Float, w: Float, h: Float) { hx = x; big = min(w, 160f) * h; hear(Sound.MOVE); host.landed(what) }
 

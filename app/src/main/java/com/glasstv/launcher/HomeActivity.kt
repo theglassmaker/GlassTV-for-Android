@@ -26,6 +26,7 @@ import com.glasstv.launcher.data.LauncherStore
 import com.glasstv.launcher.data.LocalPictures
 import com.glasstv.launcher.data.SaverAfter
 import com.glasstv.launcher.data.Settings
+import com.glasstv.launcher.data.SoundKind
 import com.glasstv.launcher.data.TvContent
 import com.glasstv.launcher.data.Updates
 import com.glasstv.launcher.data.Wallpapers
@@ -227,7 +228,8 @@ class HomeActivity : Activity(), Host {
     private val stuck = Runnable { val name = opening; view.post { (page as? Opening)?.let { it.back(); say("Couldn’t open $name", "info") } } }
     private var opening = ""
 
-    override fun sound(what: Sound, rate: Float, side: Float) = sounds.play(what, rate, side)
+    override fun sound(what: Sound, rate: Float, side: Float, of: SoundKind?) = sounds.play(what, rate, side, of)
+    override fun preview(of: SoundKind) = sounds.show(of)
     override fun gemini() = main { assistant.talk() }
     override fun ask(words: String) = main { if (!assistant.ask(words)) view.post { say("This TV has nobody to ask", "info") } }
     override fun openPlaying() = main { store.nowPlaying.current?.let { launchPackage(it.packageName) } }

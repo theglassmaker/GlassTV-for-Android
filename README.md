@@ -56,8 +56,9 @@ in a serif. All three have light and dark, or can follow the sun.
 
 Moving around makes a sound, a short, soft tap that's a little deeper on big
 things and lighter on small ones. Opening something, going back and flipping a
-switch have their own. How loud they are is in Settings, under Home Screen, and
-off is one of the choices.
+switch have their own. There are three kinds to choose from, in Settings under
+Sounds: Droplet, Pebble, which is small and dry, and Velvet, which is deep and
+soft. You hear each one as you choose it, and they can be louder, softer or off.
 
 ### The weather, behind everything
 

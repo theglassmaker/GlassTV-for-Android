@@ -2,6 +2,7 @@ package com.glasstv.launcher.stage
 
 import com.glasstv.launcher.Assistant
 import com.glasstv.launcher.Leaving
+import com.glasstv.launcher.R
 import com.glasstv.launcher.TvSaver
 import com.glasstv.launcher.data.AmbientSource
 import com.glasstv.launcher.data.Appearance
@@ -26,6 +27,7 @@ import com.glasstv.launcher.data.SaverOff
 import com.glasstv.launcher.data.SaverPlace
 import com.glasstv.launcher.data.Settings
 import com.glasstv.launcher.data.Sharp
+import com.glasstv.launcher.data.SoundKind
 import com.glasstv.launcher.data.Sources
 import com.glasstv.launcher.data.TempUnit
 import com.glasstv.launcher.data.TileSize
@@ -54,8 +56,8 @@ class SettingsPage private constructor(private val s: Stage, open: String) : Pag
     private val m = s.motion
     private val sections = listOf(
         Triple("look", "Appearance", "palette" to 0xFF2F7BF6), Triple("back", "Background", "wall" to 0xFF35B56A), Triple("home", "Home Screen", "widgets" to 0xFFF08A2C), Triple("shows", "Shows", "watch" to 0xFFE5484D),
-        Triple("clock", "Clock and Weather", "clock" to 0xFF1FA3C0), Triple("saver", "Screensaver", "saver" to 0xFF9B4ED0), Triple("tv", "This TV", "tv" to 0xFF5E6AD2), Triple("about", "About", "info" to 0xFF8B8B94)
-    ).mapIndexed { i, (id, name, k) -> Section(id, name, k.first, k.second.toInt(), 90f + i * 48, m) }
+        Triple("clock", "Clock and Weather", "clock" to 0xFF1FA3C0), Triple("saver", "Screensaver", "saver" to 0xFF9B4ED0), Triple("sounds", "Sounds", "sound" to 0xFFE0559A), Triple("tv", "This TV", "tv" to 0xFF5E6AD2), Triple("about", "About", "info" to 0xFF8B8B94)
+    ).mapIndexed { i, (id, name, k) -> Section(id, name, k.first, k.second.toInt(), 86f + i * 47, m) }
 
     private var tab: Section = sections.first { it.id == open }
     private var here: Spot = tab
@@ -108,7 +110,6 @@ class SettingsPage private constructor(private val s: Stage, open: String) : Pag
                 seg("size", "App Size", "apps", 0xFF2F7BF6, { set.tileSize }, TileSize.entries.map { it to it.label }) { t, v -> t.settings.tileSize = v }
                 seg("names", "App Names", "text", 0xFF5E5CE6, { set.names }, Names.entries.map { it to it.label }) { t, v -> t.settings.names = v }
                 switch("previews", "Previews Above the Dock", "saver", 0xFFF08A2C, { set.previews }) { t, v -> t.settings.previews = v }
-                seg("sounds", "Sounds", "sound", 0xFFB05CE8, { set.sounds }, Loud.entries.map { it to it.label }) { t, v -> t.settings.sounds = v; s.sound(Sound.ON) }
                 val hidden = s.scene.apps.values.filter { it.packageName in store.layout.hidden }.sortedBy { store.labelOf(it).lowercase() }; if (hidden.isNotEmpty()) { head("Hidden Apps"); for (a in hidden) go("h:${a.packageName}", store.labelOf(a), "", 0, { "Show it again" }, a, set { it.layoutStore.unhide(a.packageName) }) }
                 head("Start Over"); if (store.layout.order.isNotEmpty()) go("sort", "Sort All Apps A to Z", "sort", 0xFF8B8B94, act = set { it.layoutStore.resetOrder() }); go("dock", "Reset the Dock", "again", 0xFF8B8B94, act = set { it.resetTopRow() }); go("rows", "Reset the Rows", "again", 0xFF8B8B94, act = set { it.layoutStore.resetRows() })
             }
@@ -159,6 +160,12 @@ class SettingsPage private constructor(private val s: Stage, open: String) : Pag
                 switch("splaying", "What’s Playing", "note", 0xFFB05CE8, { set.saverPlaying }) { t, v -> t.settings.saverPlaying = v }
                 if (set.ambientSource == AmbientSource.Shows || set.ambientSource == AmbientSource.Home && s.back.shows) switch("sname", "What the Picture Is From", "text", 0xFF5E5CE6, { set.saverName }) { t, v -> t.settings.saverName = v }
                 note("Any button ends it. “As Usual” leaves turning off to the TV’s own settings. While something plays, the TV stays on.")
+            }
+            "sounds" -> {
+                // Choosing one is asking to hear it, so that switches them on as well.
+                SoundKind.entries.forEachIndexed { i, k -> out += Entry("k:$k", Look2.TILE, L + i * 206f, y, 188f, 106f, m, name = k.label, on = { set.soundKind == k && set.sounds != Loud.Off }, act = set { it.settings.soundKind = k; if (it.settings.sounds == Loud.Off) it.settings.sounds = Loud.Medium; s.host.preview(k) }, pic = { s.pictures.at("android.resource://${s.context.packageName}/${HEARD[i]}", 420).tex }) }; y += 154
+                seg("loud", "Volume", "sound", 0xFFE0559A, { set.sounds }, Loud.entries.map { it to it.label }) { t, v -> t.settings.sounds = v; s.host.preview(t.settings.soundKind) }
+                note("Press OK to hear one. They follow the TV’s volume, and get quieter while something plays.")
             }
             "tv" -> {
                 go("home", "Home Button", "home", 0xFF2F7BF6, { if (store.homeReady) "On" else "Set it up" }) { if (!store.homeReady) s.host.main { Leaving.accessibility(s.context) } else s.say("Home already opens GlassTV", "check") }
@@ -255,15 +262,18 @@ class SettingsPage private constructor(private val s: Stage, open: String) : Pag
             p == Press.HOME || p == Press.CONTROL -> leave(s) { s.home.first(); if (p == Press.CONTROL) s.over = ControlCenter(s) }
             p == Press.BACK -> if (h is Section) leave(s) else land(tab)
             p == Press.HOLD -> (h as? Entry)?.row?.let { s.hear(Sound.LIFT); carrying = it; s.wake() }
-            p == Press.OK -> if (h is Section) items.firstOrNull()?.let(::land) else { val was = h.on(); h.act(); if (h.id.startsWith("sounds:")) s.hear(Sound.NONE) else if (h.switches) s.hear(if (was && (h as? Entry)?.kind == Look2.SWITCH) Sound.OFF else Sound.ON) }
+            p == Press.OK -> if (h is Section) items.firstOrNull()?.let(::land) else { val was = h.on(); h.act(); if (tab.id == "sounds") s.hear(Sound.NONE) else if (h.switches) s.hear(if (was && (h as? Entry)?.kind == Look2.SWITCH) Sound.OFF else Sound.ON) }
             h is Section -> if (p == Press.RIGHT) items.firstOrNull()?.let(::land) else if (p.dy != 0) (nearest(sections, h, p) as? Section)?.let { land(it); if (it !== tab) { s.dissolve(); tab = it; sy.jump(0f); build() } }
-            p.arrow -> { val n = nearest(items, h, p); if (n != null && !(p == Press.LEFT && n.y + n.h < h.y)) land(n) else if (p == Press.LEFT) land(tab) }
+            // Left and right stay in the row they're in.
+            p.arrow -> { val n = nearest(if (p.dx != 0) items.filter { it.y < h.y + h.h && it.y + it.h > h.y } else items, h, p); if (n != null) land(n) else if (p == Press.LEFT) land(tab) }
         }
         s.wake()
     }
 
     private fun land(it: Spot) {
-        here.f.to = 0f; here = it; it.f.to = 1f; s.landed(it.name, it.x + it.w / 2, it.w, it.h)
+        // Going over the kinds of sound, each is heard in its own.
+        val of = if (it is Entry && it.id.startsWith("k:")) SoundKind.entries.first { k -> it.id == "k:$k" } else null; if (of != null) s.hear(Sound.NONE)
+        here.f.to = 0f; here = it; it.f.to = 1f; s.landed(it.name, it.x + it.w / 2, it.w, it.h); if (of != null) s.sound(Sound.MOVE, of)
         if (it is Entry) { val top = items.first(); sy.to = if (it.y <= top.y + 1) 0f else clamp(it.y - (Painter.TALL - it.h) / 2, 0f, max(0f, foot + 40 - Painter.TALL)) }
     }
 
@@ -273,6 +283,7 @@ class SettingsPage private constructor(private val s: Stage, open: String) : Pag
         private const val L = 306f
         private const val WD = 600f
         private val MARKS = listOf("home", "watch", "note", "star", "family", "movie", "headphones", "game", "apps", "input")
+        private val HEARD = intArrayOf(R.drawable.sound_droplet, R.drawable.sound_pebble, R.drawable.sound_velvet)
         private val COLORS = longArrayOf(0xFF2F7BF6, 0xFFE5484D, 0xFFB05CE8, 0xFFF0B429, 0xFF3F9A86, 0xFF5E6AD2)
 
         /** Opens it, past the PIN if there is one. */
@@ -282,7 +293,7 @@ class SettingsPage private constructor(private val s: Stage, open: String) : Pag
         }
 
         fun leave(s: Stage, then: () -> Unit = {}) { s.dissolve(); (s.page as? SettingsPage)?.close(); s.page = null; then() }
-        init { check(MARKS.size == RowKind.entries.size && Skin.entries.size == Look.entries.size) }
+        init { check(MARKS.size == RowKind.entries.size && Skin.entries.size == Look.entries.size && HEARD.size == SoundKind.entries.size) }
     }
 }
 

@@ -1,6 +1,7 @@
-The sounds in app/src/main/res/raw (sound_*.ogg) are made from the Material
-Design product sounds by Google, which are available under the Creative Commons
-Attribution 4.0 International License (CC BY 4.0):
+The sounds in app/src/main/res/raw (droplet_*.ogg, pebble_*.ogg and
+velvet_*.ogg) are made from the Material Design product sounds by Google, which
+are available under the Creative Commons Attribution 4.0 International License
+(CC BY 4.0):
 
 https://creativecommons.org/licenses/by/4.0/
 

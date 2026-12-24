@@ -21,6 +21,9 @@ enum class Names(val label: String) { OnFocus("When Selected"), Always("Always")
 /** How much of a picture behind everything comes through. */
 enum class Dim(val label: String) { None("None"), Light("A Little"), Medium("Some"), Strong("A Lot") }
 
+/** What the remote sounds like: a drop on water, something small and dry, or something deep and soft. */
+enum class SoundKind(val label: String) { Droplet("Droplet"), Pebble("Pebble"), Velvet("Velvet") }
+
 /** How loud the remote's sounds are, of what the TV's volume allows. */
 enum class Loud(val label: String, val loud: Float) { Off("Off", 0f), Soft("Soft", .22f), Medium("Medium", .45f), Full("Loud", .9f) }
 
@@ -135,6 +138,7 @@ class Settings(private val prefs: SharedPreferences, quiet: Boolean = false) {
     // ---- how it sounds
     /** A TV whose own sounds are switched off starts out without these as well. */
     var sounds by saved("sounds", if (quiet) Loud.Off else Loud.Medium)
+    var soundKind by saved("soundKind", SoundKind.Pebble)
 
     // ---- opening by itself
     /** After the TV has started, and whenever it wakes up. */
