@@ -1,0 +1,13 @@
+The sounds in app/src/main/res/raw (sound_*.ogg) are made from the Material
+Design product sounds by Google, which are available under the Creative Commons
+Attribution 4.0 International License (CC BY 4.0):
+
+https://creativecommons.org/licenses/by/4.0/
+
+Google published them on the Material Design page about sound resources:
+
+https://web.archive.org/web/20190717142129/https://material.io/design/sound/sound-resources.html
+
+They were changed for GlassTV: cut shorter, moved up or down, put together, and
+mixed with knocks and breaths of air made for GlassTV. The sounds as GlassTV has
+them are available under the same license.

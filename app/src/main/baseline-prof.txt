@@ -1,0 +1,10 @@
+# GlassTV's baseline profile.
+#
+# Android compiles these ahead of time when the APK is installed (the
+# profileinstaller library sees to it on TVs that don't do it themselves),
+# so the first minute after an install or an update isn't the slow one.
+#
+# That's all of GlassTV's own code: it's small, and nearly all of it runs
+# between a press of Home and a page that moves.
+HSPLcom/glasstv/launcher/**->**(**)**
+Lcom/glasstv/launcher/**;

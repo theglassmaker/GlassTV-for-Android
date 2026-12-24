@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  GlassTV: a TV with an aerial, and the home screen's tiles in it.
+  Solid and white, like GlassCast's and GlassBook's.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.28125"
+        android:scaleY="0.28125"
+        android:translateX="18"
+        android:translateY="18">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M89.12,44.57 A8.02,8.02 0 0 1 101.60,34.47 L134.24,74.81 L121.76,84.90 Z M154.40,34.47 A8.02,8.02 0 0 1 166.88,44.57 L134.24,84.90 L121.76,74.81 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M34.03,111.02 A38.59,38.59 0 0 1 72.62,72.43 L183.38,72.43 A38.59,38.59 0 0 1 221.97,111.02 L221.97,173.74 A38.59,38.59 0 0 1 183.38,212.33 L72.62,212.33 A38.59,38.59 0 0 1 34.03,173.74 Z M53.25,119.48 A19.65,19.65 0 0 1 72.90,99.83 L117.82,99.83 A11.90,11.90 0 0 1 129.72,111.73 L129.72,173.03 A11.90,11.90 0 0 1 117.82,184.93 L72.90,184.93 A19.65,19.65 0 0 1 53.25,165.28 Z M137.91,110.75 A10.92,10.92 0 0 1 148.82,99.83 L191.84,99.83 A10.92,10.92 0 0 1 202.75,110.75 L202.75,127.37 A10.92,10.92 0 0 1 191.84,138.29 L148.82,138.29 A10.92,10.92 0 0 1 137.91,127.37 Z M137.91,157.39 A10.92,10.92 0 0 1 148.82,146.48 L191.84,146.48 A10.92,10.92 0 0 1 202.75,157.39 L202.75,174.01 A10.92,10.92 0 0 1 191.84,184.93 L148.82,184.93 A10.92,10.92 0 0 1 137.91,174.01 Z" />
+    </group>
+</vector>

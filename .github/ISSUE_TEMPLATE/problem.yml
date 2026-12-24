@@ -1,0 +1,41 @@
+name: Something went wrong
+description: GlassTV closed by itself, froze, or something on the screen isn't right
+title: "Problem: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. A photo of the TV is worth more than anything you could type, so please add one if you can.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: If GlassTV closed by itself, it says why the next time it opens. That's also in Settings, About, under Last Problem. Drag a photo of it in here.
+    validations:
+      required: true
+  - type: textarea
+    id: doing
+    attributes:
+      label: What were you doing when it happened?
+      description: For example, coming home from an app, opening Control Center, or turning the TV on.
+  - type: input
+    id: tv
+    attributes:
+      label: Which TV or box is it?
+      placeholder: Google TV Streamer, Android 14
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Which GlassTV?
+      description: It's at the top of Settings, About.
+      placeholder: "1.0"
+  - type: dropdown
+    id: often
+    attributes:
+      label: How often does it happen?
+      options:
+        - Once
+        - Sometimes
+        - Every time
