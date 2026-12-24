@@ -2,6 +2,8 @@
 
 ![GlassTV: your TV, in the colors of what you watch](docs/images/banner.jpg)
 
+https://github.com/user-attachments/assets/16c6bf29-a65c-4ecc-8f97-b1af6207b3a6
+
 GlassTV is a home screen for Google TV and Android TV. The page takes its colors
 from whatever you're on, with the show's picture melting into it, and your apps
 sit in a dock made of glass.
