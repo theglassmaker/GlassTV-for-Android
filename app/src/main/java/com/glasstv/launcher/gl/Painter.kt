@@ -33,7 +33,9 @@ class Pane(
 class Glass(
     @JvmField val sharp: Tex, @JvmField val soft: Tex, @JvmField val clear: Boolean, @JvmField val bend: Float,
     /** A light along two of its edges, or [even]ly all round, and how dark the page is under it. */
-    @JvmField val rim: Float, @JvmField val even: Float, @JvmField val shade: Float, @JvmField val ground: Int
+    @JvmField val rim: Float, @JvmField val even: Float, @JvmField val shade: Float, @JvmField val ground: Int,
+    /** How far in from its edge it bends at most, in dp. */
+    @JvmField val bevel: Float = 22f
 )
 
 /**
@@ -58,6 +60,7 @@ class Painter {
     /** Pixels to a dp where it's drawing now, and which way up that is. */
     private var px = 2f
     private var up = -1f
+    private var high = 1080
 
     // ---------------------------------------------------------------- shaders
 
@@ -194,11 +197,18 @@ class Painter {
     fun into(f: Frame?, keep: Boolean = false) {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, f?.fbo ?: screen)
         val w = f?.w ?: wide; val h = f?.h ?: tall
-        GLES30.glViewport(0, 0, w, h); px = w / WIDE; up = if (f != null) 1f else -1f
+        GLES30.glViewport(0, 0, w, h); px = w / WIDE; high = h; up = if (f != null) 1f else -1f
         if (!keep) { GLES30.glClearColor(0f, 0f, 0f, 0f); GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT) }
     }
 
     // ---------------------------------------------------------------- drawing
+
+    /** Of what [draw] draws, only what's inside [x], [y], [w], [h] is there. */
+    fun within(x: Float, y: Float, w: Float, h: Float, draw: () -> Unit) {
+        val top = if (up > 0) y * px else high - (y + h) * px
+        GLES30.glEnable(GLES30.GL_SCISSOR_TEST); GLES30.glScissor((x * px).toInt(), top.toInt(), max(0f, w * px).toInt(), max(0f, h * px).toInt())
+        draw(); GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+    }
 
     /** All of [t], over everything. [shade]: how much of its light is left. */
     fun whole(t: Tex, shade: Float = 1f) { solid(true); val p = copy.use(); p.tex("tex", 0, t); p.set("shade", shade); p.go(0f, 0f, WIDE, TALL); solid(false) }
@@ -274,7 +284,7 @@ class Painter {
     private val kept = FloatArray(2)
 
     private fun Program.made(g: Glass, short: Float, alpha: Float) {
-        tex("sharp", 0, g.sharp); tex("soft", 1, g.soft); set("body", min(22f, max(5f, short * .8f)), g.bend * min(1.15f, short / 28f), if (g.clear) 1f else 0f)
+        tex("sharp", 0, g.sharp); tex("soft", 1, g.soft); set("body", min(g.bevel, max(5f, short * .8f)), g.bend * min(1.15f, short / 28f), if (g.clear) 1f else 0f)
         set("edge", g.rim, g.even, g.shade); color("ground", g.ground); set("per", 1f / WIDE, 1f / TALL); set("px", px); set("alpha", alpha)
     }
 

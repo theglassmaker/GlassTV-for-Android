@@ -13,11 +13,13 @@ import com.glasstv.launcher.look.Type
 import kotlin.math.max
 
 /**
- * Something opening: what was pressed grows till it's all there is, and then
- * what's behind it is there. Coming home, it goes back to where it was.
+ * Something opening: what was pressed grows till it's all there is, and then the
+ * app is there. Coming home it isn't seen again: that's Android's own fade, from the
+ * app to a home screen that's all there already. Only what doesn't open after all
+ * goes back to where it was.
  * [cover]: the picture of what's playing, when that's what was pressed.
  */
-class Opening(private val s: Stage, private val item: Item, private val from: Home.Place, private val hues: Hues, node: Node? = null, private val cover: Shot? = null) : Page {
+class Opening(private val s: Stage, private val item: Item, private var from: Home.Place, private val hues: Hues, private val node: Node? = null, private val cover: Shot? = null) : Page {
     private val k = s.motion.spring(0f, 190f, 1f)
     private var shut = false
     private var t = 0f
@@ -26,22 +28,30 @@ class Opening(private val s: Stage, private val item: Item, private val from: Ho
 
     init { k.to = 1f; s.home.away = node }
 
-    /** Home again. */
-    fun back() { if (shut) return; shut = true; k.pace(150f, 1f); k.to = 0f; s.wake() }
+    /** It isn't opening after all: back to where it came from, wherever that is by now. If that can't be seen, it just goes. */
+    fun back() {
+        if (shut) return; if (node == null || !s.home.has(node)) return gone()
+        shut = true; k.pace(150f, 1f); k.to = 0f; s.wake()
+    }
+    /** Something has been in front of it: it only goes. */
+    fun gone() { s.dissolve(); s.page = null }
 
     override fun step(dt: Float): Boolean {
         // Not before it has grown a good part of the way: some apps are there at once, and would cut it short.
-        t += dt; if (!asked && t > .15f) { asked = true; s.host.open(item) }
-        if (shut && k.v < .012f && s.page === this) { s.home.away = null; s.page = null }
+        t += dt; if (!asked && !shut && t > .15f) { asked = true; s.host.open(item) }
+        if (shut && node != null) from = s.home.place(node)
+        if (shut && k.v < .012f && s.page === this) s.page = null
         return shut || k.v < .999f || !asked
     }
 
     override fun draw(into: Frame?) {
         if (whole) s.g.into(into); val e = clamp(k.v); val w = lerp(from.w, Painter.WIDE + 60, e); val h = lerp(from.h, Painter.TALL + 60, e); val cx = lerp(from.cx, Painter.WIDE / 2, e); val cy = lerp(from.cy, Painter.TALL / 2, e); val r = lerp(from.r, 30f, e); val x = cx - w / 2; val y = cy - h / 2
         val a = item.app; val shot = cover ?: if (item.kind == Kind.APP && a != null) s.pictures.app(a) else item.art?.let { at -> if (item.kind == Kind.COVER) s.pictures.at(at, 232) else s.pictures.at(at, 1280).takeIf { it.tex != null } ?: s.pictures.at(at, 420) }
-        s.g.piece(x, y, w, h, r, shot?.edge?.takeIf { it != 0 } ?: Tone.lch((shot?.hues ?: hues).accent).let { Tone.of(it[1], minOf(it[0], 30f), 20f) }); val tex = shot?.tex ?: return; if (cover != null) s.pictures.keep(cover)
+        // What's playing starts out as the button it was, and takes on its own color on the way.
+        val color = shot?.edge?.takeIf { it != 0 } ?: Tone.lch((shot?.hues ?: hues).accent).let { Tone.of(it[1], minOf(it[0], 30f), 20f) }; val q = if (node?.kind == Kind.PILL) 1 - smooth(0f, .16f, e) else 0f
+        s.g.piece(x, y, w, h, r, Tone.mix(color, s.back.shown.lit, q)); if (q > 0f) s.type.say(node!!.short, Face.BOLD, 13f, node.x + 40, 44.6f - s.home.down * .55f, s.back.shown.litInk, q); val tex = shot?.tex ?: return; if (cover != null) s.pictures.keep(cover)
         // The cover comes out of the corner it was in, and turns a little on the way.
-        if (cover != null) { val d = lerp(26f, 210f, e); s.g.tile(tex, lerp(from.cx - from.w / 2 + 18, cx, e) - d / 2, cy - d / 2, d, d, d / 2, cookie = 1f, turn = .2f + e * .9f, small = d < 100) }
+        if (cover != null) { val d = lerp(26f, 210f, e); s.g.tile(tex, lerp(from.cx - from.w / 2 + from.h / 2, cx, e) - d / 2, cy - d / 2, d, d, d / 2, cookie = 1f, turn = .2f + e * .9f, small = d < 100) }
         else if (item.kind == Kind.APP) { val tall = minOf(from.h, from.w * 9 / 16); val bw = lerp(tall * 16 / 9, 310f, e); val bh = bw * 9 / 16; s.g.tile(tex, cx - bw / 2, cy - bh / 2, bw, bh, lerp(minOf(from.r, tall / 4), 24f, e)) }
         else if (item.kind == Kind.COVER) { val g = lerp(1f, 2.4f, e); s.g.tile(tex, cx - from.w * g / 2, cy - from.w * g / 2, from.w * g, from.w * g, from.r * g) }
         else s.g.tile(tex, x, y, w, h, r)

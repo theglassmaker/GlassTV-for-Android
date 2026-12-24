@@ -22,24 +22,35 @@ audiobook player. It's free, and there are no ads.
 
 Your favorite apps are in the dock, with what's on in each one above it. Under
 that is Continue Watching, then your music and podcasts, and then every other
-app, in the order you put them. What the remote is on gets a little bigger, with
-the least of a glow in its own color.
+app, in the order you put them. The rows themselves can be moved too, above the
+dock if you like, or left out: that's in Settings, under Home Screen. What the
+remote is on gets a little bigger, with the least of a glow in its own color.
 
 Hold OK on anything to see what you can do with it: move it, put it on the dock
 or in a folder, rename it, give it another picture, or hide it. What you move
 makes room for itself as you go.
 
+When you leave an app, you're back where you opened it from. Press Home once more
+for the top of the page.
+
 ![Holding OK on an app, and Control Center](docs/images/menus.jpg)
 
 Hold Home, or press the switches in the corner, for Control Center. It has what's
 playing, light and dark, a sleep timer, the screensaver, and the way into the
-TV's own settings. The star next to the clock opens Gemini, or Google Assistant
-on a TV that doesn't have Gemini yet.
+TV's own settings.
+
+It works in every other app too, without leaving it. Hold Home there and Control
+Center comes up over the app, with the time and the weather, while what you're
+watching goes on underneath. If you'd rather have it on another button as well,
+like the star on Google TV's remotes, choose one in Settings, under This TV.
+
+The star next to the clock opens Gemini, or Google Assistant on a TV that doesn't
+have Gemini yet.
 
 The magnifying glass is search. It looks through your apps, the shows in them,
-and your music and podcasts while you type. Whatever isn't there can go on to
-Gemini, or to an app that has a search of its own, which opens with your words
-already in it.
+and your music and podcasts while you type. For whatever isn't there, it opens
+Gemini, so you can ask out loud, or an app that has a search of its own, with your
+words already in it.
 
 ![Search, and the screensaver](docs/images/search.jpg)
 
@@ -123,9 +134,10 @@ them can be left for later, in Settings under This TV.
 
 **The Home button.** Google TV has no setting for choosing a home screen, so
 GlassTV listens for the Home button instead, with an accessibility service. Turn
-on GlassTV Home Button in the TV's settings, under System and Accessibility. It
-only looks at the Home key and at which app's window opens, and doesn't read
-anything on the screen.
+on GlassTV Home Button in the TV's settings, under System and Accessibility. It's
+also what lets Control Center open over other apps. It only looks at the Home
+button, at another one if you choose one for Control Center, and at which app's
+window opens. It can't read anything on the screen.
 
 Android holds that switch back for apps that were installed from a file. If it
 won't turn on, run this once and try again:
@@ -134,7 +146,8 @@ won't turn on, run this once and try again:
 adb shell appops set com.glasstv.launcher ACCESS_RESTRICTED_SETTINGS allow
 ```
 
-On a TV that does let you choose a home screen, choose GlassTV and leave this off.
+On a TV that does let you choose a home screen, choose GlassTV. Then this is only
+needed for Control Center over other apps.
 
 **What's playing.** With notification access, Control Center can play and pause
 whatever is on, and GlassTV can remember where you were in it. Notifications
@@ -177,9 +190,6 @@ get a row of their own.
 
 The list stays on the TV. You can switch it off, clear it, or leave single apps
 out of it, in Settings under Shows.
-
-An app can also put rows of its own on the home screen, like the episodes you're
-part way through. How it does that is in [GLASS-FAMILY.md](GLASS-FAMILY.md).
 
 ## If it's slow
 

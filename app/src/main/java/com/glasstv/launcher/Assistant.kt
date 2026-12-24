@@ -1,7 +1,6 @@
 package com.glasstv.launcher
 
 import android.app.Activity
-import android.app.SearchManager
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
@@ -59,9 +58,6 @@ class Assistant(private val activity: Activity, private val waiting: (Boolean) -
         left = ArrayDeque(ways().sortedBy { if (it.id == known) 0 else if (it.id in not) 2 else 1 }); next()
     }
 
-    /** The assistant, with [words] to answer. False if this TV has none that takes them. */
-    fun ask(words: String): Boolean = start(google().putExtra("query", words)) || start(Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, words))
-
     private fun next() {
         main.removeCallbacks(nothing); main.removeCallbacks(settled)
         val w = left.removeFirstOrNull(); trying = w; since = SystemClock.uptimeMillis()
@@ -107,11 +103,12 @@ class Assistant(private val activity: Activity, private val waiting: (Boolean) -
             val not = p.getStringSet(NOT, null).orEmpty(); p.edit().remove(BY).putStringSet(NOT, if (not.size >= 5) setOf(way) else not + way).apply(); return true
         }
 
-        /** What to call it: Google TV has a page for Gemini once it knows it. */
-        fun name(c: Context): String = if (runCatching { c.packageManager.resolveActivity(chat(), 0) != null }.getOrDefault(false)) "Gemini" else "Google"
-        private fun chat() = Intent("android.apps.tv.launcherx.GEMINI_CHAT").setPackage("com.google.android.apps.tv.launcherx")
+        /** Whom there is to ask on this TV, if there's anybody. Google TV has a page for Gemini once it knows it. */
+        fun name(c: Context): String? {
+            fun there(i: Intent) = runCatching { c.packageManager.resolveActivity(i, 0) != null }.getOrDefault(false)
+            return if (there(chat())) "Gemini" else if (there(Intent(Intent.ACTION_ASSIST).setPackage(GOOGLE))) "Google" else null
+        }
 
-        /** Whether there's an assistant here that takes typed words. */
-        fun reads(c: Context): Boolean = runCatching { c.packageManager.resolveActivity(Intent(Intent.ACTION_ASSIST).setPackage(GOOGLE), 0) != null }.getOrDefault(false)
+        private fun chat() = Intent("android.apps.tv.launcherx.GEMINI_CHAT").setPackage("com.google.android.apps.tv.launcherx")
     }
 }

@@ -89,34 +89,6 @@ object TvContent {
         return row.sortedByDescending { it.lastEngaged }
     }
 
-    /**
-     * One row of featured shows across every app: each app's top items in
-     * turn (one from each, then the second from each…), so no single app
-     * fills the row. The named sources go first in every round, and
-     * anything already in Continue Watching is left out so the two rows
-     * never repeat each other (some apps share the same shows both ways).
-     */
-    fun featured(
-        previews: Map<String, List<TvProgram>>,
-        watching: List<TvProgram> = emptyList(),
-        max: Int = 24
-    ): List<TvProgram> {
-        val seen = watching.mapTo(HashSet()) { it.packageName + "|" + it.title }
-        val lists = previews.entries
-            .sortedBy { Sources.rankOf(it.key) }
-            .map { (_, list) -> list.filter { (it.packageName + "|" + it.title) !in seen } }
-            .filter { it.isNotEmpty() }
-        val out = ArrayList<TvProgram>()
-        var round = 0
-        while (out.size < max && lists.any { round < it.size }) {
-            for (list in lists) {
-                if (round < list.size && out.size < max) out += list[round]
-            }
-            round++
-        }
-        return out
-    }
-
     /** Featured items per app, heaviest first, at most eight each. */
     fun previews(context: Context, installed: Set<String>): Map<String, List<TvProgram>> =
         read(context, PREVIEW, installed, browsableOnly = true)

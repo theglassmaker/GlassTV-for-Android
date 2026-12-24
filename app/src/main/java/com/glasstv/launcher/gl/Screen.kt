@@ -8,8 +8,8 @@ import android.opengl.EGLExt
 import android.opengl.EGLSurface
 import android.view.Surface
 
-/** The graphics chip's side of a window: something to draw on, and a way to show it. All on one thread. */
-class Screen {
+/** The graphics chip's side of a window: something to draw on, and a way to show it. All on one thread. [clear]: what's behind the window can be seen through it. */
+class Screen(private val clear: Boolean = false) {
     private var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
     private var context: EGLContext = EGL14.EGL_NO_CONTEXT
     private var config: EGLConfig? = null
@@ -23,9 +23,12 @@ class Screen {
     private fun start(): Boolean {
         if (context != EGL14.EGL_NO_CONTEXT) return false
         display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY); val v = IntArray(2); check(EGL14.eglInitialize(display, v, 0, v, 1)) { "no display" }
-        val found = arrayOfNulls<EGLConfig>(1); val n = IntArray(1)
-        val want = intArrayOf(EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR, EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT or EGL14.EGL_PBUFFER_BIT, EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_DEPTH_SIZE, 0, EGL14.EGL_STENCIL_SIZE, 0, EGL14.EGL_NONE)
-        check(EGL14.eglChooseConfig(display, want, 0, found, 0, 1, n, 0) && n[0] > 0) { "no OpenGL ES 3" }; config = found[0]
+        // Exactly eight bits of each color, and of how see-through it is where it has to be.
+        val found = arrayOfNulls<EGLConfig>(64); val n = IntArray(1); val alpha = if (clear) 8 else 0
+        val want = intArrayOf(EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR, EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT or EGL14.EGL_PBUFFER_BIT, EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, alpha, EGL14.EGL_DEPTH_SIZE, 0, EGL14.EGL_STENCIL_SIZE, 0, EGL14.EGL_NONE)
+        check(EGL14.eglChooseConfig(display, want, 0, found, 0, if (clear) 64 else 1, n, 0) && n[0] > 0) { "no OpenGL ES 3" }
+        fun bits(c: EGLConfig?, what: Int): Int { val v = IntArray(1); EGL14.eglGetConfigAttrib(display, c, what, v, 0); return v[0] }
+        config = if (clear) found.take(n[0]).firstOrNull { bits(it, EGL14.EGL_RED_SIZE) == 8 && bits(it, EGL14.EGL_ALPHA_SIZE) == 8 } ?: found[0] else found[0]
         context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE), 0); check(context != EGL14.EGL_NO_CONTEXT) { "no context" }
         nowhere = EGL14.eglCreatePbufferSurface(display, config, intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0)
         return true

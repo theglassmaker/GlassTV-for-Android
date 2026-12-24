@@ -81,8 +81,8 @@ class Backdrop(private val s: Stage) {
         set(v) { if (field == v) return; field = v; again(); fresh = true }
 
     /** The sky behind everything, when there is one. */
-    val air: Air? get() = if (outside) Outside.air(s.scene.forecast) else s.set.behind.let { b -> if (b == Settings.LIVE) Outside.air(s.scene.forecast) else Air.entries.firstOrNull { it.name == b } }
-    val wall: Wallpaper? get() = s.set.behind.let { if (it.startsWith(Settings.WALL) && !outside) Wallpapers.byId(it.removePrefix(Settings.WALL)) else null }
+    val air: Air? get() = if (s.above) null else if (outside) Outside.air(s.scene.forecast) else s.set.behind.let { b -> if (b == Settings.LIVE) Outside.air(s.scene.forecast) else Air.entries.firstOrNull { it.name == b } }
+    val wall: Wallpaper? get() = s.set.behind.let { if (it.startsWith(Settings.WALL) && !outside && !s.above) Wallpapers.byId(it.removePrefix(Settings.WALL)) else null }
     /** Whether it's the colors of what the remote is on. */
     val shows: Boolean get() = air == null && wall == null
 
@@ -92,14 +92,18 @@ class Backdrop(private val s: Stage) {
         if (atOnce) { shown = next; from = next; to = next; turning = 1f } else if (!next.same(to)) { from = shown; to = next; turning = 0f }
     }
 
-    /** Does [draw] as if [look] were the one that's on. */
-    fun asIf(look: Look, draw: () -> Unit) {
-        val a = shown; val b = from; val c = to; val d = turning; val own = hues; other = look; s.type.look = skin; become(hues, true); fresh = true
-        try { draw() } finally { other = null; s.type.look = skin; shown = a; from = b; to = c; turning = d; hues = own; fresh = true; softAt = -1f }
+    /** Does [draw] as if [look] were the one that's on, with the picture at [at] behind it and its colors [h]. */
+    fun asIf(look: Look, h: Hues, at: String?, draw: () -> Unit) {
+        val a = shown; val b = from; val c = to; val d = turning; val own = hues; val p = art; val q = was
+        other = look; s.type.look = skin; art = at?.let { Picture(it, s.pictures.at(it, 1280), 0f).apply { k = 1f } }; was = null; become(h, true); fresh = true
+        try { draw() } finally { other = null; s.type.look = skin; shown = a; from = b; to = c; turning = d; hues = own; art = p; was = q; fresh = true; softAt = -1f }
     }
 
     /** The same colors again, after something else about the look has changed. */
     fun again() = become(hues, true)
+
+    /** The colors it was turning into, and the picture that was coming, at once. */
+    fun rest() { again(); next?.let { n -> next = null; show(n.first, 0) }; was = null; art?.let { it.pan = 0f; if (it.shot.tex != null) it.k = 1f } }
 
     // ----------------------------------------------------------- the pictures
 
@@ -198,7 +202,7 @@ class Backdrop(private val s: Stage) {
             turned = turn.v; was0 = shown; fresh = false
         }
         val fading = shows && s.set.previews && !plain && (art != null || was != null)
-        if (glass && skin != Skin.ORIGINAL && (stale || fading || softAt != y0)) {
+        if (glass && skin != Skin.ORIGINAL && (stale || fading || softAt != y0 || liquid && shows && clear == null)) {
             softAt = y0; val f = sized(soft, SOFT).also { soft = it }; val t = sized(spare, SOFT).also { spare = it }
             if (liquid && shows) { val c = sized(clear, .5f).also { clear = it }; g.into(c); g.whole(b.tex); melt(y0, plain) }
             else g.soften(b.tex, f, t, if (skin == Skin.SEA) 7f else 5f) { melt(y0, plain) }
@@ -215,7 +219,7 @@ class Backdrop(private val s: Stage) {
     fun draw(y0: Float, plain: Boolean = false, shade: Float = 1f) { s.g.whole(base!!.tex, shade); melt(y0, plain) }
 
     /** What a sheet of glass is made of, here, in this look. */
-    fun glass(sharp: Tex = if (liquid && shows) clear!!.tex else base!!.tex, blurred: Tex = soft?.tex ?: base!!.tex, bend: Float = 35f, even: Boolean = false, crisp: Boolean = liquid): Glass {
+    fun glass(sharp: Tex = (if (liquid && shows) clear?.tex else null) ?: base!!.tex, blurred: Tex = soft?.tex ?: base!!.tex, bend: Float = 35f, even: Boolean = false, crisp: Boolean = liquid): Glass {
         val d = dark
         return when (skin) {
             Skin.ORIGINAL -> Glass(sharp, blurred, false, 0f, 0f, 0f, if (d) .10f else .05f, shown.ground)

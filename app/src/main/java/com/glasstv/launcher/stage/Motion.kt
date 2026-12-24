@@ -19,6 +19,9 @@ class Motion {
         return going.isNotEmpty()
     }
 
+    /** All of it there, at once. */
+    fun finish() { for (s in going) s.arrive(); going.clear() }
+
     fun spring(v: Float, k: Float, damping: Float) = Spring(this, v, k, damping)
     /** What the remote lands on comes up quickly, and just past, and settles. */
     fun lift() = spring(0f, 420f, .60f)
@@ -38,6 +41,7 @@ class Spring internal constructor(private val all: Motion, v: Float, var k: Floa
     /** From somewhere else, to where it was going. */
     fun from(x: Float) { v = x; speed = 0f; if (x != to) all.add(this) }
     fun pace(k: Float, damping: Float) { this.k = k; this.damping = damping }
+    internal fun arrive() { v = to; speed = 0f; going = false }
 
     internal fun step(dt: Float, calm: Boolean): Boolean {
         val k = if (calm) k * 1.4f else k; val c = 2 * (if (calm) 1f else damping) * sqrt(k); var left = dt

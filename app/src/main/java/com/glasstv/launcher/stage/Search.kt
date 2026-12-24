@@ -12,8 +12,8 @@ import kotlin.math.max
 
 /**
  * Search: what's typed is looked for in your apps and in everything on the home
- * screen, as it's typed. Whatever isn't there goes on to Gemini, or to an app
- * that has a search of its own.
+ * screen, as it's typed. For whatever isn't there, there's Gemini, and the apps
+ * that have a search of their own.
  */
 class Search(private val s: Stage) : Page {
 
@@ -30,9 +30,8 @@ class Search(private val s: Stage) : Page {
     private var here: Hit = field
     private val sy = m.spring(0f, 200f, 1f)
     private var foot = 0f
-    /** Whether there's anybody to ask who knows more than this TV does. */
-    private val beyond = Assistant.reads(s.context) || s.store.takers.isNotEmpty()
-    private val assistant = Assistant.name(s.context)
+    /** What there is to ask that knows more than this TV does: Gemini, or Google Assistant, or nobody. */
+    private val assistant: String? = Assistant.name(s.context)
     override val sky get() = true
 
     init { field.f.to = 1f; build(); type() }
@@ -72,10 +71,13 @@ class Search(private val s: Stage) : Page {
         hit = Hit(it.key, look, x, l.y, w, h, m, if (look == Look.TILE) 14f * w / 126f else 18f, "", it.name, n, l) { keep(); s.page = Opening(s, it, place(hit), s.home.huesOf(n)) }; return hit
     }
 
-    /** Gemini first, and then every app that can be asked. */
+    /**
+     * Gemini first, and then every app that can be asked. Gemini is asked out loud,
+     * as it is from the home screen: it takes no typed words from another app.
+     */
     private fun further(l: Line): List<Hit> {
         val w = s.home.tileW; val h = s.home.tileH; val out = ArrayList<Hit>(); var x = X; val words = text.trim()
-        if (Assistant.reads(s.context)) { out += Hit("gemini", Look.TILE, x, l.y, w, h, m, 14f * w / 126f, "spark", "Ask $assistant", null, l) { keep(); s.say("Asking $assistant", "spark"); s.host.ask(words) }; x += w + 16 }
+        if (assistant != null) { out += Hit(GEMINI, Look.TILE, x, l.y, w, h, m, 14f * w / 126f, "spark", "Ask $assistant", null, l) { keep(); s.host.gemini() }; x += w + 16 }
         for (k in s.store.takers) {
             val a = s.scene.apps[k.packageName] ?: continue; val name = s.store.labelOf(a)
             // Opened the way a show is: with an address of its own.
@@ -106,7 +108,7 @@ class Search(private val s: Stage) : Page {
             var shown = text; while (shown.length > 1 && y.measure(shown, Face.BOLD, 22f) > WIDE - 110) shown = shown.drop(1); val w = if (shown.isEmpty()) 0f else y.say(shown, Face.BOLD, 22f, X + 60, field.y - up + 34.6f, i, away)
             if (shown.isEmpty()) y.say("Apps, shows and music", Face.MID, 20f, X + (if (typing) 66 else 60), field.y - up + 34f, i, away * .55f); if (typing && t % 1.06f < .6f) g.piece(X + 62 + w, field.y - up + 15, 2.4f, 25f, 1.2f, i, 1f, away)
         }
-        if (lines.isEmpty()) y.say(if (text.isNotBlank()) "Nothing on this TV goes by that name." else if (beyond) "Whatever isn’t on this TV can go on to $assistant, or to an app with a search of its own." else "In your apps, and in everything on the home screen.", Face.MID, 14.5f, X + 4, 124f, c.quiet)
+        if (lines.isEmpty()) y.say(if (text.isNotBlank()) "Nothing on this TV goes by that name." else if (assistant != null) "For whatever isn’t on this TV, there’s $assistant, and the apps with a search of their own." else if (s.store.takers.isNotEmpty()) "Whatever isn’t on this TV can go on to an app with a search of its own." else "In your apps, and in everything on the home screen.", Face.MID, 14.5f, X + 4, 124f, c.quiet)
     }
 
     private fun hit(h: Hit) {
@@ -114,8 +116,9 @@ class Search(private val s: Stage) : Page {
         if (h.look == Look.WORD) { val i = s.button(p.cx - h.w / 2, p.cy - h.h / 2, h.w, h.h, h.r, h.f.v, false, 1f, c.ink); val left = p.cx - h.w / 2 + 20; if (h.mark.isNotEmpty()) s.type.mark(h.mark, 18f, left + 7, p.cy, i); s.type.say(h.name, Face.BOLD, 14f, left + (if (h.mark.isEmpty()) 0 else 20), p.cy + 5, i); return }
         if (n != null) { if (f > .01f) g.glow(p.cx - p.w / 2, p.cy - p.h / 2, p.w, p.h, p.r, s.home.glowOf(n), (if (s.back.dark) .19f else .17f) * f, 24f); s.home.face(n, p) }
         else {
-            // Gemini, in no color but the page's.
-            if (f > .01f) g.glow(p.cx - p.w / 2, p.cy - p.h / 2, p.w, p.h, p.r, c.lit, .13f * f, 24f); val i = Tone.mix(c.onContainer, c.litInk, f); g.piece(p.cx - p.w / 2, p.cy - p.h / 2, p.w, p.h, p.r, Tone.mix(c.container, c.lit, f)); s.type.mark(h.mark, 30f, p.cx, p.cy, i, grow = p.w / h.w)
+            // Gemini, in no color but the page's. On its way, it breathes till it's there.
+            if (f > .01f) g.glow(p.cx - p.w / 2, p.cy - p.h / 2, p.w, p.h, p.r, c.lit, .13f * f, 24f); val i = Tone.mix(c.onContainer, c.litInk, f); val k = if (s.asking) kotlin.math.sin(s.asked * 5.2f) else 0f
+            g.piece(p.cx - p.w / 2, p.cy - p.h / 2, p.w, p.h, p.r, Tone.mix(c.container, c.lit, f)); s.type.mark(h.mark, 30f, p.cx, p.cy, i, if (s.asking) .82f + .18f * k else 1f, p.w / h.w * (1 + .16f * k))
         }
         val under = p.cy + p.h / 2
         if (h.look == Look.TILE) s.type.say(s.type.short(h.name, Face.BOLD, 13f, h.w + 14), Face.BOLD, 13f, p.cx, under + 18, c.ink, .74f + .26f * f, Type.Align.CENTER)
@@ -149,5 +152,5 @@ class Search(private val s: Stage) : Page {
 
     private fun leave() { if (typing) s.host.stopTyping(); s.dissolve(); s.home.here?.let { s.back.become(s.home.huesOf(it)) }; s.page = null }
 
-    private companion object { const val X = Home.X0; const val WIDE = Home.WIDE; const val MANY = 14; const val MOST = 8 }
+    private companion object { const val X = Home.X0; const val WIDE = Home.WIDE; const val MANY = 14; const val MOST = 8; const val GEMINI = "gemini" }
 }

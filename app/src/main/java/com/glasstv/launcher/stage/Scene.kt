@@ -43,11 +43,9 @@ class Scene(val rows: List<Row>, val now: Playing?, val forecast: Forecast?, val
             for (row in l.rows) {
                 if (!row.visible) continue
                 when (row.kind) {
-                    RowKind.TopRow -> rows.add(0, Row(Row.DOCK, null, dock(l, byPackage).map { tile(store, it.first, it.second, it.third, byPackage) }))
+                    RowKind.TopRow -> rows += Row(Row.DOCK, null, dock(l, byPackage).map { tile(store, it.first, it.second, it.third, byPackage) })
                     RowKind.ContinueWatching -> cards(store, "watching", row.kind.label, store.watchNext, byPackage, now)?.let { rows += it }
-                    RowKind.Featured -> cards(store, "featured", row.kind.label, store.featured, byPackage, now)?.let { rows += it }
-                    RowKind.Family -> store.familyRows.forEach { f -> cards(store, "f:" + f.key, f.title, f.items, byPackage, now)?.let { rows += it } }
-                    RowKind.Listening -> store.listeningRows().forEach { f -> cards(store, "l:" + f.key, f.title, f.items, byPackage, now)?.let { rows += it } }
+                    RowKind.Listening -> cards(store, LISTENING, "Recently Played", store.listening, byPackage, now)?.let { rows += it }
                     RowKind.Inputs -> if (store.inputs.isNotEmpty()) rows += Row("inputs", row.kind.label, store.inputs.map { Item("in:" + it.id, Kind.INPUT, it.label, it.kind, input = it) })
                     RowKind.Video, RowKind.Music, RowKind.Games -> { val c = categoryOf(row.kind); val list = ordered(apps, l).filter { it.category == c }; if (list.isNotEmpty()) rows += Row(row.kind.name, row.kind.label, list.map { app(store, it, row.kind.name + ":") }) }
                     RowKind.AllApps -> grid(apps, l).chunked(columns).forEachIndexed { i, line -> rows += Row("all$i", if (i == 0) row.kind.label else null, line.map { app(store, it, "") }, i) }
@@ -94,7 +92,7 @@ class Scene(val rows: List<Row>, val now: Playing?, val forecast: Forecast?, val
 
         private fun cards(store: LauncherStore, id: String, title: String, programs: List<TvProgram>, byPackage: Map<String, TvApp>, now: Playing?): Row? {
             val items = programs.filter { it.packageName !in store.layout.hidden && it.packageName in byPackage }.map { p ->
-                val a = byPackage[p.packageName]; val square = p.squareArt || p.landscapeArt == null && p.portraitArt != null && id[1] == ':'
+                val a = byPackage[p.packageName]; val square = p.squareArt || p.landscapeArt == null && p.portraitArt != null && id == LISTENING
                 val on = now != null && now.packageName == p.packageName && (now.title.equals(p.title, true) || now.artist.equals(p.title, true) || now.title.equals(p.subtitle, true))
                 val name = a?.let(store::labelOf)
                 Item("$id/${p.packageName}/${p.title}", if (square) Kind.COVER else Kind.CARD, p.title, lineOf(p, name), a?.hues ?: Hues.OWN, a, p, art = if (square) p.portraitArt ?: p.landscapeArt else p.landscapeArt ?: p.portraitArt, done = p.progress ?: -1f, playing = on,
@@ -106,6 +104,7 @@ class Scene(val rows: List<Row>, val now: Playing?, val forecast: Forecast?, val
         /** A show that isn't on the home screen right now, as a card. */
         fun show(store: LauncherStore, p: TvProgram, a: TvApp?, before: String): Item { val name = a?.let(store::labelOf); return Item("$before/${p.packageName}/${p.title}", if (p.squareArt || p.landscapeArt == null && p.portraitArt != null) Kind.COVER else Kind.CARD, p.title, lineOf(p, name), a?.hues ?: Hues.OWN, a, p, art = p.landscapeArt ?: p.portraitArt, done = p.progress ?: -1f, over = name) }
 
+        const val LISTENING = "listening"
         private val NUMBERED = Regex("^(S\\d+)?\\s*·?\\s*(E\\d+)?")
 
         /** One line about it: which episode, or whose it is, and how much is left. */

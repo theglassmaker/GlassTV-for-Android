@@ -13,6 +13,7 @@ import com.glasstv.launcher.gl.Pane
 import com.glasstv.launcher.gl.Tex
 import com.glasstv.launcher.look.Face
 import com.glasstv.launcher.look.Hues
+import com.glasstv.launcher.look.Skin
 import com.glasstv.launcher.look.Tone
 import com.glasstv.launcher.look.Tones
 import com.glasstv.launcher.look.Type
@@ -64,9 +65,7 @@ class Home(private val s: Stage) {
     var r = 1; private set
     var i = 0; private set
     val scroll = motion.spring(0f, 190f, 1f)
-    /** Drawn as it is at the top, wherever it really is: for a little picture of it. */
-    var flat = false
-    val down: Float get() = if (flat) 0f else scroll.v
+    val down: Float get() = scroll.v
 
     var tileW = 126f; private set
     var tileH = 71f; private set
@@ -88,26 +87,29 @@ class Home(private val s: Stage) {
         val old = here; val oldKey = old?.item?.key; val oldLine = old?.line?.id; val oldI = i; val first = lines.isEmpty()
         val before = HashMap<Node, FloatArray>(); for (l in lines) if (!l.corner) for (n in l.nodes) before[n] = floatArrayOf(x(n), l.y + n.rise.v)
         columns = scene.columns; tileW = when (columns) { 7 -> 107f; 5 -> 150f; else -> 126f }; tileH = (tileW * 9 / 16).roundToInt().toFloat()
-        val out = arrayListOf(line("corner").apply { y = 22f; h = 36f }); var y = 190f; val dockGap = (832 - columns * tileW) / (columns - 1); val gridGap = (WIDE - columns * tileW) / (columns - 1)
-        if (scene.rows.firstOrNull()?.dock != true) y = 200f
-        for (row in scene.rows) {
+        // Up at the top there's room for what's said of whatever the remote is on. The dock comes under that, or the rows you've put above it.
+        val out = arrayListOf(line("corner").apply { y = 22f; h = 36f }); var y = if (scene.rows.firstOrNull()?.title == null) 190f else 206f; val dockGap = (WIDE - PAD * 2 - columns * tileW) / (columns - 1); val gridGap = (WIDE - columns * tileW) / (columns - 1)
+        for ((n, row) in scene.rows.withIndex()) {
             val kind = row.items[0].kind; val l = line(row.id); l.title = row.title; l.grid = row.grid; l.y = y
             l.h = when { kind == Kind.CARD -> CARD_H; kind == Kind.COVER -> COVER; else -> tileH }; l.gap = when { l.dock -> dockGap; row.grid >= 0 -> gridGap; kind == Kind.CARD -> 14f; kind == Kind.COVER -> 20.67f; else -> 16f }
-            var x = X0 + if (l.dock) 10f else 0f
+            var x = X0 + if (l.dock) PAD else 0f
             l.nodes = row.items.mapIndexed { i, it ->
                 val key = row.id.takeIf { row.grid < 0 && !row.dock }?.let { id -> "$id " + it.key } ?: it.key
                 val n = nodes.getOrPut(key) { Node(it, motion).also { n -> if (!first) { n.come.jump(0f); n.come.to = 1f } } }; if (n.item !== it) { if (n.item.name != it.name) n.short = ""; n.item = it }
                 n.line = l; n.i = i; n.w = if (it.kind == Kind.CARD) CARD_W else if (it.kind == Kind.COVER) COVER else tileW; n.h = if (it.kind == Kind.CARD) CARD_H else if (it.kind == Kind.COVER) COVER else tileH; n.x = x; x += n.w + l.gap; n
             }
-            out += l; y += l.h + when { l.dock -> 79f; row.grid >= 0 -> 40f; kind == Kind.COVER -> 94f; kind == Kind.CARD -> 56f; else -> 74f }
+            // The dock has no title that needs room, and what's next to All Apps' last line does.
+            val next = scene.rows.getOrNull(n + 1); out += l
+            y += l.h + when { l.dock -> 79f; row.grid >= 0 && (next?.grid ?: -1) >= 0 -> 40f; kind == Kind.COVER -> 94f; kind == Kind.CARD -> 56f; else -> 74f } - if (next?.dock == true) 18f else 0f
         }
         lines = out; corner()
         val live = HashSet<Node>(); for (l in out) live += l.nodes; nodes.values.retainAll(live)
-        for (l in out) { val w = l.nodes.lastOrNull()?.let { it.x + it.w - X0 } ?: 0f; l.sx.to = min(l.sx.to, max(0f, w - WIDE + (if (l.dock) 10f else 0f))); if (first) l.sx.jump(l.sx.to) }
+        for (l in out) { val w = l.nodes.lastOrNull()?.let { it.x + it.w - X0 } ?: 0f; l.sx.to = min(l.sx.to, max(0f, w - WIDE + (if (l.dock) PAD else 0f))); if (first) l.sx.jump(l.sx.to) }
         for ((n, at) in before) if (n in live) { val dx = at[0] - (n.x - n.line.sx.v); val dy = at[1] - n.line.y; if (abs(dx) + abs(dy) > 1f && abs(dx) < 1000 && abs(dy) < 400) { n.slide.from(dx); n.rise.from(dy) } else if (abs(dx) + abs(dy) <= 1f) Unit else { n.slide.jump(0f); n.rise.jump(0f) }; n.slide.to = 0f; n.rise.to = 0f }
         // The remote stays on what it was on; if that's gone, on what's in its place.
         var at: Node? = null; if (oldKey != null) at = out.firstNotNullOfOrNull { l -> l.nodes.firstOrNull { it.item.key == oldKey && it.line.id == oldLine } } ?: out.firstNotNullOfOrNull { l -> l.nodes.firstOrNull { it.item.key == oldKey } }
         if (at == null) at = (out.firstOrNull { it.id == oldLine } ?: out.getOrNull(min(max(r, 1), out.size - 1)))?.nodes?.let { it.getOrNull(min(oldI, it.size - 1)) } ?: out.getOrNull(1)?.nodes?.firstOrNull()
+        onward?.let { (row, key) -> out.firstOrNull { it.id == row }?.nodes?.firstOrNull { it.item.key == key } }?.let { onward = null; at = it }
         if (at != null) go(at, 0, first || oldKey == null)
     }
 
@@ -145,19 +147,32 @@ class Home(private val s: Stage) {
 
     private fun go(n: Node, dir: Int = 0, atOnce: Boolean = false) {
         val moved = last !== n; if (moved) last?.f?.to = 0f; last = n; val l = n.line; r = lines.indexOf(l).coerceAtLeast(0); i = n.i; if (atOnce) n.f.jump(1f) else n.f.to = 1f
-        if (!l.corner) { val pad = if (l.dock) 10f else 0f; val left = n.x - l.sx.to; if (left < X0 + pad) l.sx.to = max(0f, n.x - X0 - pad) else if (left + n.w > X0 + WIDE - pad) l.sx.to = n.x + n.w - X0 - WIDE + pad; if (atOnce) l.sx.jump(l.sx.to) }
-        val end = lines.last(); scroll.to = if (r <= 1) 0f else clamp(l.y - (if (l.grid >= 0) 226 else if (l.h == COVER) 196 else 208), 0f, max(0f, end.y + end.h + 64 - Painter.TALL)); if (atOnce) scroll.jump(scroll.to)
+        if (!l.corner) { val pad = if (l.dock) PAD else 0f; val left = n.x - l.sx.to; if (left < X0 + pad) l.sx.to = max(0f, n.x - X0 - pad) else if (left + n.w > X0 + WIDE - pad) l.sx.to = n.x + n.w - X0 - WIDE + pad; if (atOnce) l.sx.jump(l.sx.to) }
+        // The first screen stays where it is down to the dock, if that much fits on it.
+        val end = lines.last(); val top = r <= 1 || r <= lines.indexOfFirst { it.dock } && l.y + l.h + 22 <= Painter.TALL; scroll.to = if (top) 0f else clamp(l.y - (if (l.grid >= 0) 226 else if (l.h == COVER) 196 else 208), 0f, max(0f, end.y + end.h + 64 - Painter.TALL)); if (atOnce) scroll.jump(scroll.to)
         if (n.kind != Kind.PILL) s.back.become(huesOf(n), atOnce)
         if (!l.corner) { s.back.picture(n.item.behind, dir, atOnce); if (scroll.to < 40f) tell(n.item, dir, atOnce) }
         if (moved) { s.back.nudge(if (dir == 0) .6f else dir.toFloat()); s.landed(n.item, n.x - (if (l.corner) 0f else l.sx.to) + n.w / 2, if (l.corner) 36f else n.w, n.h) }; s.wake()
     }
 
-    /** Back to the start of the dock. */
-    fun first() { lines.getOrNull(1)?.nodes?.firstOrNull()?.let { go(it) } }
+    /** Whether [n] is still somewhere on the page. */
+    fun has(n: Node) = lines.any { n in it.nodes }
+
+    /** Back to the start. */
+    fun first() { onward = null; lines.getOrNull(1)?.nodes?.firstOrNull()?.let { go(it) } }
+    /** Still on what the remote was on, with its colors round it again. */
+    fun stay() { here?.let { go(it) } }
     fun to(n: Node) = go(n)
 
+    /**
+     * Where to go on from: a row, and which one in it. Android may throw GlassTV away while
+     * an app is in front, and then this is all that's left of where you were. The rows come
+     * in one after another then, so it waits for that one, or until the remote is used.
+     */
+    var onward: Pair<String, String>? = null
+
     fun move(dx: Int, dy: Int) {
-        val l = lines.getOrNull(r) ?: return; val n = here ?: return
+        onward = null; val l = lines.getOrNull(r) ?: return; val n = here ?: return
         if (dx != 0) { val to = l.nodes.getOrNull(i + dx); if (to == null) bump(dx) else go(to, dx); return }
         val next = lines.getOrNull(r + dy); if (next == null || next.nodes.isEmpty()) return bump(0)
         // Straight up or down: whichever is under it.
@@ -180,6 +195,9 @@ class Home(private val s: Stage) {
         says = Said(it, dir, if (atOnce || same) 1f else 0f, if (now == null || same) 0f else .07f)
     }
 
+    /** All of it in its place, and what's said of it said. */
+    fun rest() { motion.finish(); said = null; says?.let { it.k = 1f; it.wait = 0f } }
+
     fun step(dt: Float): Boolean {
         var busy = motion.step(dt)
         says?.let { a -> if (a.wait > 0f) { a.wait -= dt; busy = true } else if (a.k < 1f) { a.k = min(1f, a.k + (1.002f - a.k) * (1 - kotlin.math.exp(-dt * 11))); busy = true } }
@@ -195,18 +213,19 @@ class Home(private val s: Stage) {
     fun shineAt(n: Node, p: Place, alpha: Float, reach: Float) { val round = n.kind == Kind.COVER && n.item.playing; val e = if (round) 8f else 0f; s.g.glow(p.cx - p.w / 2 + e, p.cy - p.h / 2 + e, p.w - e * 2, p.h - e * 2, if (round) p.w / 2 else p.r, glowOf(n), alpha, reach) }
     private val shine: Float get() = if (s.set.glow == Glow.Off) 0f else if (s.back.dark) .19f else .17f
 
+    private val dock: Line? get() = lines.firstOrNull { it.dock }
     /** Whether any glass can be seen, to see through. */
-    private val glassy: Boolean get() = down < 300f
+    private val glassy: Boolean get() = down < max(110f, (dock?.y ?: 0f) + tileH + 40)
 
     /** Draws all of it: on [into], or on the screen. */
     fun draw(into: com.glasstv.launcher.gl.Frame?) {
         val g = s.g; val b = s.back; val y0 = down; b.ready(y0, glassy); g.into(into); b.draw(y0); if (lines.isEmpty()) return
-        val away = clamp(1 - y0 / 90); val dock = lines.getOrNull(1)?.takeIf { it.dock }; val mine = here
+        val away = clamp(1 - y0 / 90); val dock = dock; val mine = here
         if (glassy) {
             if (away > 0f) { val even = b.glass(even = true); for (n in lines[0].nodes) if (n.f.v < .98f && n !== gone && n !== this.away) g.glass(Pane(n.x, 22f - y0 * .55f, n.w, 36f, 18f, b.shown.container, b.firm(.5f), b.shown.onContainer), even, away) }
-            if (dock != null) { val last = dock.nodes.last(); g.glass(Pane(X0, dock.y - 10 - y0, min(WIDE, last.x + last.w + 10 - X0), tileH + 20, 24f, b.shown.bar, b.firm(.46f), b.shown.barInk), b.glass()) }
+            if (dock != null) { val last = dock.nodes.last(); bar(X0, dock.y - y0, min(WIDE, last.x + last.w + PAD - X0), tileW, tileH) }
         }
-        if (dock != null) shelf()
+        shelf()
         for (l in lines) {
             val y = l.y - y0; if (y > Painter.TALL + 40 || y + l.h < -70) continue
             l.title?.let { s.type.say(it, Face.HEAD, 17.5f, X0 + 4, y - 14, b.shown.ink, smooth(-10f, 30f, y - 20)) }; for (n in l.nodes) if (n !== mine && n !== this.away && n !== gone) one(n, y0)
@@ -214,11 +233,28 @@ class Home(private val s: Stage) {
         if (mine != null && mine !== this.away && mine !== gone) one(mine, y0)
     }
 
+    /**
+     * The dock's glass, for tiles [tw] by [th] with their top at [y]. In Material Glass
+     * there's next to no color in it, so it's what's behind it that shows: blurred in
+     * Frosted, clear and bent in Liquid.
+     */
+    private fun bar(x: Float, y: Float, w: Float, tw: Float, th: Float) {
+        val b = s.back; val m = b.skin == Skin.MATERIAL
+        s.g.glass(Pane(x, y - PAD, w, th + PAD * 2, 14f * tw / 126f + PAD, b.shown.bar, if (!m) b.firm(.46f) else if (b.liquid) .08f else .24f, if (m) 0 else b.shown.barInk), b.glass(bend = if (b.liquid) 46f else 35f))
+    }
+
+    /** A home screen's corner by itself, at [x], [y]: letters, and the end of the dock. For a close-up, in whatever look is on just then. */
+    fun close(into: com.glasstv.launcher.gl.Frame, name: String, x: Float, y: Float) {
+        val b = s.back; b.ready(0f, true); s.g.into(into); b.draw(0f); s.type.say(name, Face.TITLE, 42f, x + 20, y + 54, b.shown.ink, space = -.019f)
+        bar(x + 18, y + 88, WIDE, 126f, 71f); lines.firstOrNull { it.dock }?.nodes?.take(3)?.forEachIndexed { i, n -> face(n, Place(x + 18 + PAD + 63 + i * 140, y + 88 + 35.5f, 126f, 71f, 14f)) }
+    }
+
     private fun one(n: Node, y0: Float) = when (n.kind) { Kind.CARD -> card(n, y0); Kind.COVER -> cover(n, y0); Kind.PILL -> pill(n, y0); else -> tile(n, y0) }
 
     /** Where it is on the screen right now, as big as it is right now: its middle, its size, its corners. */
     class Place(val cx: Float, val cy: Float, val w: Float, val h: Float, val r: Float)
     fun place(n: Node): Place {
+        if (n.kind == Kind.PILL) { val e = 2.5f * n.f.v; return Place(n.x + n.w / 2, 40f - down * .55f, n.w + e * 2, 36 + e * 2, 18 + e) }
         val grow = when (n.kind) { Kind.CARD -> CARD_GROWS; Kind.COVER -> COVER_GROWS; else -> TILE_GROWS }; val f = n.f.v; val k = (1 + (grow - 1) * f + n.held) * lerp(.84f, 1f, n.seen); val up = if (n.kind == Kind.CARD) 0f else 2 * f
         return Place(x(n) + n.w / 2, n.line.y + n.rise.v + n.h / 2 - up - down, n.w * k, n.h * k, (if (n.kind == Kind.CARD || n.kind == Kind.COVER) 18f else 14f * tileW / 126f) * k)
     }
@@ -256,8 +292,9 @@ class Home(private val s: Stage) {
         val p = place(n); if (p.cx + p.w < -20 || p.cx - p.w > Painter.WIDE + 20) return; val f = n.f.v; val l = n.line; val here = n.seen; if (here <= 0f) return
         if (f > .01f) shineAt(n, p, shine * clamp(f) * here, 24f)
         // More of the dock than fits goes out at its ends.
-        if (l.dock && l.nodes.size > columns && f < .5f) { val more = l.nodes.last().let { it.x + it.w - X0 + 10 - WIDE } - l.sx.v; face(n, p, here, if (l.sx.v > 1f) X0 + 3 else -50f, if (more > 1f) X0 + WIDE - 3 else Painter.WIDE + 50, 15f) } else face(n, p, here)
-        if (!l.dock && s.set.names != Names.Never) { if (n.short.isEmpty()) n.short = s.type.cut(n.item.name, Face.BOLD, 13f, tileW * 1.25f); val a = (if (s.set.names == Names.Always) 1f else smooth(.4f, .95f, f)) * here; s.type.say(n.short, Face.BOLD, 13f, p.cx, l.y + n.rise.v - y0 + n.h / 2 - 2 * f + (n.h * (1 + (TILE_GROWS - 1) * f)) / 2 + 18, s.back.shown.ink, a, Type.Align.CENTER) }
+        if (l.dock && l.nodes.size > columns && f < .5f) { val more = l.nodes.last().let { it.x + it.w - X0 + PAD - WIDE } - l.sx.v; face(n, p, here, if (l.sx.v > 1f) X0 + 3 else -50f, if (more > 1f) X0 + WIDE - 3 else Painter.WIDE + 50, 15f) } else face(n, p, here)
+        // What's on the dock is named at the top of the page, while that's on the screen.
+        if ((!l.dock || scroll.to >= 40f) && s.set.names != Names.Never) { if (n.short.isEmpty()) n.short = s.type.cut(n.item.name, Face.BOLD, 13f, tileW * 1.25f); val a = (if (s.set.names == Names.Always) 1f else smooth(.4f, .95f, f)) * here; s.type.say(n.short, Face.BOLD, 13f, p.cx, l.y + n.rise.v - y0 + n.h / 2 - 2 * f + (n.h * (1 + (TILE_GROWS - 1) * f)) / 2 + (if (l.dock) 27 else 18), s.back.shown.ink, a, Type.Align.CENTER) }
     }
 
     private fun card(n: Node, y0: Float) {
@@ -321,10 +358,14 @@ class Home(private val s: Stage) {
         return s.g.upload(b).also { rings[key] = it; b.recycle() }
     }
 
-    fun forget(gone: Boolean) { if (!gone) rings.values.forEach(s.g::forget); rings.clear(); for (n in nodes.values) n.short = ""; says?.title = ""; said = null }
+    fun forget(gone: Boolean) { if (!gone) rings.values.forEach(s.g::forget); rings.clear(); again() }
+    /** Names are cut to size again: it's another look, with letters of another width. */
+    fun again() { for (n in nodes.values) n.short = ""; says?.title = ""; said = null }
 
     companion object {
         const val X0 = 54f
+        /** How much of the dock there is round what's on it. */
+        const val PAD = 13f
         const val WIDE = 852f
         const val CARD_W = 159.2f
         const val CARD_H = 112f

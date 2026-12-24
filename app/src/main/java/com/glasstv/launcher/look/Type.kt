@@ -22,18 +22,25 @@ enum class Face { TITLE, HEAD, BOLD, MID }
 /** Which typefaces, and how big a size comes out in them. Safe on any thread. */
 class Fonts(private val context: Context) {
     private fun font(id: Int): Typeface = runCatching { ResourcesCompat.getFont(context, id) }.getOrNull() ?: Typeface.DEFAULT
-    private val title = font(R.font.google_sans_display_700)
-    private val bold = font(R.font.google_sans_text_600)
-    private val mid = font(R.font.google_sans_text_500)
-    private val serif = font(R.font.newsreader_display)
-    private val soft = font(R.font.figtree_semibold)
-    private val softer = font(R.font.figtree_medium)
 
-    /** Sets [p] up for [face] at [size] pixels. [space]: between letters, as a share of the size. */
+    /**
+     * What each look is set in, the same as GlassCast's: a face for each of [Face].
+     * Material Glass has Google Sans with its ends rounded, the way its drops are.
+     * Original has the same font cut off square, and heavier in its titles.
+     */
+    private val sets: Map<Skin, List<Typeface>> = run {
+        val round = font(R.font.google_sans_round_580); val serif = font(R.font.newsreader_display); val bold = font(R.font.google_sans_text_600)
+        mapOf(
+            Skin.MATERIAL to listOf(round, round, font(R.font.google_sans_soft_600), font(R.font.google_sans_soft_480)),
+            Skin.ORIGINAL to listOf(font(R.font.google_sans_display_700), bold, bold, font(R.font.google_sans_text_500)),
+            Skin.SEA to listOf(serif, serif, font(R.font.figtree_semibold), font(R.font.figtree_medium))
+        )
+    }
+
+    /** Sets [p] up for [face] at [size] pixels. [space]: between letters, as a share of the size. Only Original's titles are set tighter. */
     fun set(p: Paint, look: Skin, face: Face, size: Float, space: Float = 0f) {
-        val sea = look == Skin.SEA
-        p.typeface = when (face) { Face.TITLE -> if (sea) serif else title; Face.HEAD -> if (sea) serif else bold; Face.BOLD -> if (sea) soft else bold; Face.MID -> if (sea) softer else mid }
-        p.textSize = size * (if (sea && face == Face.TITLE) 1.1f else if (sea && face == Face.HEAD) 1.12f else 1f); p.letterSpacing = if (sea && face == Face.TITLE) 0f else space
+        val sea = look == Skin.SEA; p.typeface = sets.getValue(look)[face.ordinal]
+        p.textSize = size * (if (sea && face == Face.TITLE) 1.1f else if (sea && face == Face.HEAD) 1.12f else 1f); p.letterSpacing = if (face == Face.TITLE && look != Skin.ORIGINAL) 0f else space
     }
 }
 
@@ -66,7 +73,7 @@ class Type(private val fonts: Fonts, private val g: Painter) {
         for (m in said.values) { val it = m.values.iterator(); while (it.hasNext()) { val w = it.next(); if (frame - w.seen > 240) { g.forget(w.tex); it.remove(); count-- } } }
     }
 
-    private fun key(face: Face, size: Float, space: Float) = face.ordinal + (size * 10).roundToInt() * 8 + (if (space != 0f) 1 shl 20 else 0) + (if (look == Skin.SEA) 1 shl 21 else 0)
+    private fun key(face: Face, size: Float, space: Float) = face.ordinal + (size * 10).roundToInt() * 8 + (if (space != 0f) 1 shl 20 else 0) + (look.ordinal shl 21)
     private fun set(face: Face, size: Float, space: Float) = fonts.set(paint, look, face, size * g.scale, space)
 
     /** How wide [t] comes out, in dp. */
@@ -77,7 +84,7 @@ class Type(private val fonts: Fonts, private val g: Painter) {
 
     private val shorts = HashMap<String, String>()
     /** [cut], for something said every frame: worked out once. */
-    fun short(t: String, face: Face, size: Float, most: Float): String { if (shorts.size > 400) shorts.clear(); return shorts.getOrPut(t + "|" + face.ordinal + size + "|" + most + (look == Skin.SEA)) { cut(t, face, size, most) } }
+    fun short(t: String, face: Face, size: Float, most: Float): String { if (shorts.size > 400) shorts.clear(); return shorts.getOrPut(t + "|" + face.ordinal + size + "|" + most + look.ordinal) { cut(t, face, size, most) } }
 
     /** [t] in lines no wider than [most], at most [lines] of them. */
     fun wrap(t: String, face: Face, size: Float, most: Float, lines: Int): List<String> {

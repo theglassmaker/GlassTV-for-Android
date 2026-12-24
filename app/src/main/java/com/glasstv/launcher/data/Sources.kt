@@ -4,7 +4,7 @@ package com.glasstv.launcher.data
  * An app GlassTV reads shows from: whatever it shares with Android TV's home
  * screen (its Continue Watching entries and its own channel).
  *
- * The ones listed here come first everywhere: they lead Featured, always keep a
+ * The ones listed here come first everywhere: they always keep a
  * place in Continue Watching however busy other apps are, and are first in
  * Settings, Shows. Any other app that shares shows is used too, after them,
  * unless it's switched off there.

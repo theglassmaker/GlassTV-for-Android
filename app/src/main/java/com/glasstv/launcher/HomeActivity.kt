@@ -41,6 +41,8 @@ import com.glasstv.launcher.stage.PinSheet
 import com.glasstv.launcher.stage.Press
 import com.glasstv.launcher.stage.Saver
 import com.glasstv.launcher.stage.Scene
+import com.glasstv.launcher.stage.Search
+import com.glasstv.launcher.stage.SettingsPage
 import com.glasstv.launcher.stage.Sound
 import com.glasstv.launcher.stage.StageView
 import com.glasstv.launcher.stage.Typing
@@ -81,11 +83,14 @@ class HomeActivity : Activity(), Host {
         if (!store.settings.onboarded) view.post { page = Welcome(this) }
         CrashLog.pending(this)?.let { view.post { over = CrashSheet(this, it) } }
         if (intent?.getBooleanExtra(EXTRA_CONTROL_CENTER, false) == true) view.post { over = ControlCenter(this) }
+        goTo(intent)
+        // Android may have thrown it away while an app was in front. It goes on from where it was left, all the same.
+        if (intent != null && !intent.getBooleanExtra(EXTRA_START, !intent.hasCategory(Intent.CATEGORY_HOME))) store.place?.let { at -> view.post { home.onward = at } }
         Changes.listen(changed)
         Updates.arrived(this)?.let { v -> view.post { say("This is GlassTV $v now", "check") } }
     }
 
-    override fun onDestroy() { Changes.stop(changed); Leaving.askPictures = null; Leaving.askShows = null; scope.cancel(); view.end(); sounds.end(); super.onDestroy() }
+    override fun onDestroy() { if (front === this) front = null; Changes.stop(changed); Leaving.askPictures = null; Leaving.askShows = null; scope.cancel(); view.end(); sounds.end(); super.onDestroy() }
 
     // ---------------------------------------------------------- what's on it
 
@@ -117,18 +122,24 @@ class HomeActivity : Activity(), Host {
 
     override fun onResume() {
         super.onResume()
-        // Cheap when nothing changed: banners are kept by update time. Shows and Continue Watching are read again every time you come home.
-        store.reload(); store.refreshAccess(); store.nowPlaying.start(); if (Updates.back(this)) view.post { if (page == null && over == null) over = UpdateSheet(this) }; front = true; touched(); assistant.back()
-        val opened = left > 0L && SystemClock.uptimeMillis() - left > 250
-        view.post { (page as? Opening)?.let { if (opened) it.back() } }
+        store.refreshAccess(); store.nowPlaying.start(); if (Updates.back(this)) view.post { if (page == null && over == null) over = UpdateSheet(this) }; front = this; touched(); assistant.back()
+        // Android is fading it in right now, and the TV has enough to do with that: the apps and shows are gone through once it's there.
+        if (store.loaded) hand.postDelayed(again, 500L) else again.run()
+        // What was in front never covered all of it, so what was opening is still there.
+        val away = away(); view.post { if (away) (page as? Opening)?.gone() }
         // Gone and back in no time: either the app is still on its way, or it closed as soon as it opened.
-        if (!opened) { hand.removeCallbacks(stuck); hand.postDelayed(stuck, 4000L) }
+        if (!away) { hand.removeCallbacks(stuck); hand.postDelayed(stuck, 4000L) }
         // On a TV, ask once for the shows other apps publish. Never again on its own. First-time setup asks there instead.
         if (packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) && store.settings.onboarded && !store.askedForTvAccess && !TvContent.hasPermission(this)) askShows()
     }
 
+    /** Cheap when nothing changed: banners are kept by update time. Shows and Continue Watching are read again every time you come home. */
+    private val again = Runnable { store.reload() }
+
     private var left = 0L
-    override fun onPause() { left = SystemClock.uptimeMillis(); front = false; hand.removeCallbacks(stuck); hand.removeCallbacks(rest); assistant.covered(); super.onPause() }
+    /** Whether something else has been in front since, and not only for a blink. */
+    private fun away() = left > 0L && SystemClock.uptimeMillis() - left > 250
+    override fun onPause() { left = SystemClock.uptimeMillis(); if (front === this) front = null; hand.removeCallbacks(again); hand.removeCallbacks(stuck); hand.removeCallbacks(rest); assistant.covered(); super.onPause() }
     override fun onWindowFocusChanged(has: Boolean) { super.onWindowFocusChanged(has); if (has) assistant.back() else assistant.covered() }
 
     override fun onStop() {
@@ -139,21 +150,28 @@ class HomeActivity : Activity(), Host {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // A hold of Home opens Control Center, over wherever you were; a press goes back to the start.
-        val control = intent.getBooleanExtra(EXTRA_CONTROL_CENTER, false); typing.stop()
-        view.post { (page as? Opening)?.back(); if (control) { if (over !is ControlCenter && page !is Welcome) { if (page !is Opening) page = null; over = ControlCenter(this) } } else { if (page !is Opening) { if (page != null) press(Press.HOME) else { over?.close(); home.first() } } else home.first() } }
+        val control = intent.getBooleanExtra(EXTRA_CONTROL_CENTER, false); val away = away(); val start = intent.getBooleanExtra(EXTRA_START, !away); typing.stop()
+        view.post { homeKey(control, away, start) }; goTo(intent)
     }
+
+    /** Straight to one of its pages, when that's what was asked for from somewhere else. */
+    private fun goTo(i: Intent?) {
+        val to = i?.getStringExtra(EXTRA_GO) ?: return; i.removeExtra(EXTRA_GO); if (!store.settings.onboarded) return
+        view.post { when (to) { SETTINGS -> SettingsPage.open(this); SAVER -> page = Saver(this); SEARCH -> page = Search(this) } }
+    }
+
+    /** Control Center, or away with it, from the Home button's service while this is what's on the screen. */
+    fun control() { touched(); typing.stop(); view.post { if (page is Saver) press(Press.HOME) else homeKey(held = true, away = false) } }
 
     // ---------------------------------------- when nobody has pressed anything
 
-    private var front = false
     private var after: SaverAfter? = null
     private var pressed = SystemClock.uptimeMillis()
 
     /** A button was pressed, or GlassTV has come to the front: the screensaver's wait starts over. */
     private fun touched() {
         pressed = SystemClock.uptimeMillis(); hand.removeCallbacks(rest); after = store.settings.saverAfter; stayOn()
-        val m = store.settings.saverAfter.minutes; if (front && m > 0) hand.postDelayed(rest, m * 60_000L)
+        val m = store.settings.saverAfter.minutes; if (front === this && m > 0) hand.postDelayed(rest, m * 60_000L)
     }
 
     private val rest = Runnable {
@@ -163,7 +181,7 @@ class HomeActivity : Activity(), Host {
 
     /** While GlassTV sees to the screensaver, the TV's own mustn't start first. */
     private var saving = false
-    private fun stayOn() { val on = saving || front && store.settings.saverAfter.minutes > 0; if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    private fun stayOn() { val on = saving || front === this && store.settings.saverAfter.minutes > 0; if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
 
     override fun awake(on: Boolean) { hand.post {
         saving = on; stayOn(); hand.removeCallbacks(off); if (!on) return@post
@@ -194,15 +212,8 @@ class HomeActivity : Activity(), Host {
         if (typing.on && e.keyCode !in arrayOf(KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE)) { val arrow = e.keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER; if (!arrow) return super.dispatchKeyEvent(e); typing.stop() }
         val down = e.action == KeyEvent.ACTION_DOWN; val first = down && e.repeatCount == 0
         if (plain) { if (first && e.keyCode in intArrayOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER)) Leaving.settings(this); return true }
-        val p = when (e.keyCode) {
-            KeyEvent.KEYCODE_DPAD_LEFT -> Press.LEFT; KeyEvent.KEYCODE_DPAD_RIGHT -> Press.RIGHT; KeyEvent.KEYCODE_DPAD_UP -> Press.UP; KeyEvent.KEYCODE_DPAD_DOWN -> Press.DOWN
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A -> Press.OK
-            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BUTTON_B -> Press.BACK
-            KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SETTINGS -> Press.CONTROL
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> Press.PLAY
-            in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> { if (first) view.post { (over as? PinSheet)?.key("${e.keyCode - KeyEvent.KEYCODE_0}") }; return true }
-            else -> return super.dispatchKeyEvent(e)
-        }
+        if (e.keyCode in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9) { if (first) view.post { (over as? PinSheet)?.key("${e.keyCode - KeyEvent.KEYCODE_0}") }; return true }
+        val p = Remote.press(e.keyCode) ?: return super.dispatchKeyEvent(e)
         when {
             // Held down, an arrow goes on at a pace that can be followed.
             p.arrow -> if (down && (first || e.eventTime - lastStep >= PACE)) { lastStep = e.eventTime; view.post { press(p) } }
@@ -231,7 +242,6 @@ class HomeActivity : Activity(), Host {
     override fun sound(what: Sound, rate: Float, side: Float, of: SoundKind?) = sounds.play(what, rate, side, of)
     override fun preview(of: SoundKind) = sounds.show(of)
     override fun gemini() = main { assistant.talk() }
-    override fun ask(words: String) = main { if (!assistant.ask(words)) view.post { say("This TV has nobody to ask", "info") } }
     override fun openPlaying() = main { store.nowPlaying.current?.let { launchPackage(it.packageName) } }
     override fun type(start: String, words: Boolean, said: (String) -> Unit, done: (String?) -> Unit) { hand.post { typing.start(start, words, { t -> view.post { said(t) } }, { t -> view.post { done(t) } }) } }
     override fun stopTyping() { hand.post { typing.stop() } }
@@ -275,6 +285,20 @@ class HomeActivity : Activity(), Host {
     companion object {
         const val EXTRA_HOME_KEY = "com.glasstv.launcher.HOME_KEY"
         const val EXTRA_CONTROL_CENTER = "com.glasstv.launcher.CONTROL_CENTER"
+        /** At the start of the home screen, or where you left off. */
+        const val EXTRA_START = "com.glasstv.launcher.START"
+        /** Which page to open: one of the three below. */
+        const val EXTRA_GO = "com.glasstv.launcher.GO"
+        const val SETTINGS = "settings"
+        const val SAVER = "saver"
+        const val SEARCH = "search"
+
+        /** The one that's on the screen and has the remote, if it does. */
+        var front: HomeActivity? = null
+            private set
+
+        /** Brings GlassTV up at one of its pages, from wherever this is. */
+        fun open(c: Context, page: String) = c.tryStart(Intent(c, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra(EXTRA_GO, page))
         private const val PICTURES = 7
         private const val SHOWS = 8
         private const val HOLD = 430L

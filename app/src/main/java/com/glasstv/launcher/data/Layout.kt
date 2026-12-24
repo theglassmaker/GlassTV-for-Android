@@ -45,8 +45,6 @@ data class HomeLayout(
             RowSpec(RowKind.TopRow, true),
             RowSpec(RowKind.ContinueWatching, true),
             RowSpec(RowKind.Listening, true),
-            RowSpec(RowKind.Featured, true),
-            RowSpec(RowKind.Family, true),
             RowSpec(RowKind.Inputs, true),
             RowSpec(RowKind.Video, false),
             RowSpec(RowKind.Music, false),
@@ -212,13 +210,14 @@ class LayoutStore(private val prefs: SharedPreferences) {
         it.copy(rows = it.rows.map { r -> if (r.kind == kind) r.copy(visible = visible) else r })
     }
 
-    fun moveRow(kind: RowKind, delta: Int) = update {
+    /** Past its neighbor in [shown], the rows Settings has on its list, so one that isn't on it never makes a press do nothing. */
+    fun moveRow(kind: RowKind, delta: Int, shown: List<RowKind>) = update {
+        val other = shown.getOrNull(shown.indexOf(kind) + delta) ?: return@update it
         val list = it.rows.toMutableList()
         val from = list.indexOfFirst { r -> r.kind == kind }
-        val to = from + delta
-        if (from < 0 || to !in list.indices) return@update it
-        val r = list.removeAt(from)
-        list.add(to, r)
+        val to = list.indexOfFirst { r -> r.kind == other }
+        if (from < 0 || to < 0) return@update it
+        list.add(to, list.removeAt(from))
         it.copy(rows = list)
     }
 
@@ -293,14 +292,9 @@ class LayoutStore(private val prefs: SharedPreferences) {
         }
         RowKind.entries.forEach { k ->
             if (saved.none { it.kind == k }) {
-                // New rows arrive switched on, where they belong: the Glass family (0.5) after
-                // Featured, music and podcasts (0.9) right under Continue Watching. Anything
-                // else added later starts hidden, at the end.
+                // Music and podcasts (0.9) arrive switched on, right under Continue Watching.
+                // Anything else added later starts hidden, at the end.
                 when (k) {
-                    RowKind.Family -> {
-                        val at = saved.indexOfFirst { it.kind == RowKind.Featured }.let { if (it < 0) saved.size else it + 1 }
-                        saved.add(at, RowSpec(k, true))
-                    }
                     RowKind.Listening -> {
                         val at = saved.indexOfFirst { it.kind == RowKind.ContinueWatching }.let { if (it < 0) saved.size else it + 1 }
                         saved.add(at, RowSpec(k, true))

@@ -21,17 +21,19 @@ import kotlin.math.roundToInt
  * The window the stage is on, and the thread that draws it: in step with the
  * screen while something moves, every other frame while only the weather does,
  * and not at all when nothing is.
+ *
+ * [above]: it's over another app, which can be seen where nothing's drawn.
  */
-class StageView(context: Context, private val store: LauncherStore, host: Host) : SurfaceView(context), SurfaceHolder.Callback {
+class StageView(context: Context, private val store: LauncherStore, host: Host, private val above: Boolean = false) : SurfaceView(context), SurfaceHolder.Callback2 {
 
     private val thread = HandlerThread("stage", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
     private val handler = Handler(thread.looper)
     private val helpers = Executors.newFixedThreadPool(2) { r -> Thread { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND + 1); r.run() }.apply { name = "helper"; isDaemon = true } }
-    val stage = Stage(context, store, object : Host by host { override fun wake() = this@StageView.wake(); override fun wakeIn(seconds: Float) { handler.postDelayed({ go() }, (seconds * 1000).toLong()) } }, helpers)
-    private val screen = Screen()
+    val stage = Stage(context, store, object : Host by host { override fun wake() = this@StageView.wake(); override fun wakeIn(seconds: Float) { handler.postDelayed({ go() }, (seconds * 1000).toLong()) } }, helpers, above)
+    private val screen = Screen(clear = above)
 
     init {
-        holder.addCallback(this); holder.setFormat(PixelFormat.RGBX_8888); isFocusable = false; fit()
+        holder.addCallback(this); holder.setFormat(if (above) PixelFormat.TRANSLUCENT else PixelFormat.RGBX_8888); if (above) setZOrderOnTop(true); isFocusable = false; fit()
     }
 
     private var across = 0
@@ -51,7 +53,7 @@ class StageView(context: Context, private val store: LauncherStore, host: Host) 
 
     /** A step down from here, if it's up to GlassTV and there is one. */
     private fun ease() = post(Runnable {
-        val s = store.settings; if (s.sharp != Sharp.Auto) return@Runnable
+        val s = store.settings; if (s.sharp != Sharp.Auto || above) return@Runnable
         val next = when (s.managed) { Sharp.Full -> Sharp.Less; Sharp.Less -> Sharp.Least; else -> return@Runnable }; s.managed = next; fit()
     })
 
@@ -82,7 +84,7 @@ class StageView(context: Context, private val store: LauncherStore, host: Host) 
             skipped = 0; again = false; val dt = if (last == 0L) 1 / 60f else ((now - last) / 1e9f).coerceIn(.001f, .05f); val was = last; last = now; val t0 = System.nanoTime(); val c0 = android.os.Debug.threadCpuTimeNanos(); val full = pace == Stage.Pace.FULL
             if (was != 0L && full && strain.frame((now - was) / 1e6f, worked / 1e6f)) ease()
             pace = stage.step(dt); stage.draw(); if (Meter.on) meter(if (was == 0L) 0L else now - was, System.nanoTime() - t0)
-            if (!screen.show()) { going = false; surface?.let { open(it, wide, tall) }; return }; worked = android.os.Debug.threadCpuTimeNanos() - c0
+            if (!screen.show()) { going = false; surface?.let { open(it, wide, tall) }; return }; worked = android.os.Debug.threadCpuTimeNanos() - c0; there()
             if (pace != Stage.Pace.REST || again) Choreographer.getInstance().postFrameCallback(this) else going = false
         }
     }
@@ -102,13 +104,22 @@ class StageView(context: Context, private val store: LauncherStore, host: Host) 
     private var tall = 0
 
     private fun open(s: android.view.Surface, w: Int, h: Int) {
-        runCatching { surface = s; wide = w; tall = h; if (screen.open(s)) stage.start(w, h) else stage.size(w, h); val all = early.toList(); early.clear(); all.forEach { stage.it() }; stage.stale = true; go() }.onFailure { android.util.Log.e("GlassTV", "The screen couldn't be opened", it); com.glasstv.launcher.data.CrashLog.write(context, it, "stage"); stage.host.failed(it) }
+        runCatching { surface = s; wide = w; tall = h; if (screen.open(s)) stage.start(w, h) else stage.size(w, h); val all = early.toList(); early.clear(); all.forEach { stage.it() }; if (!stage.seen) strain.rest(); stage.arrive(); go() }.onFailure { android.util.Log.e("GlassTV", "The screen couldn't be opened", it); com.glasstv.launcher.data.CrashLog.write(context, it, "stage"); stage.host.failed(it); there() }
     }
+
+    /**
+     * Android asks for the first frame, and waits for it before it shows the window.
+     * Without that, it'd start to fade in a home screen that isn't there yet.
+     */
+    private val waiting = ArrayList<Runnable>()
+    private fun there() { if (waiting.isEmpty()) return; val all = waiting.toList(); waiting.clear(); all.forEach { it.run() } }
+    override fun surfaceRedrawNeeded(h: SurfaceHolder) = Unit
+    override fun surfaceRedrawNeededAsync(h: SurfaceHolder, drawingFinished: Runnable) { if (!handler.post { if (screen.ready) { waiting += drawingFinished; go() } else drawingFinished.run() }) drawingFinished.run() }
 
     override fun surfaceCreated(h: SurfaceHolder) = Unit
     override fun surfaceChanged(h: SurfaceHolder, format: Int, w: Int, t: Int) { handler.post { if (h.surface.isValid) open(h.surface, w, t) } }
     /** Android takes the window back as soon as this returns, so it waits until nobody's drawing on it. */
-    override fun surfaceDestroyed(h: SurfaceHolder) { val done = CountDownLatch(1); handler.post { surface = null; screen.close(); done.countDown() }; done.await(800, TimeUnit.MILLISECONDS) }
+    override fun surfaceDestroyed(h: SurfaceHolder) { val done = CountDownLatch(1); handler.post { surface = null; screen.close(); done.countDown(); there(); if (stage.ready) stage.leave() }; done.await(800, TimeUnit.MILLISECONDS) }
 
     /** The end of it. */
     fun end() { handler.post { screen.end(); thread.quitSafely() }; helpers.shutdown() }

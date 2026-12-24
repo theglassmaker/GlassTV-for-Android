@@ -11,6 +11,9 @@ class Strain(private val period: Float) {
     private var bad = 0
     private var skip = SETTLE
 
+    /** Back on the screen: the TV has more to do than this for a moment. */
+    fun rest() { skip = maxOf(skip, 45); gaps = 0f; works = 0f; n = 0 }
+
     /**
      * One more frame, while something moves: [gap] milliseconds after the one
      * before it, of which this thread was busy for [work]. True when it's time

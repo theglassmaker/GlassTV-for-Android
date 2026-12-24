@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">GlassTV</string>
     <string name="home_service_label">GlassTV Home Button</string>
-    <string name="home_service_description">Sends the remote\'s Home button to GlassTV instead of the TV\'s own home screen: a press goes home, and a hold opens Control Center. It also opens GlassTV when the TV starts, and lets GlassTV put the TV to sleep. GlassTV only looks at the Home key and at which app\'s window opens. It doesn\'t read anything on the screen.</string>
+    <string name="home_service_description">Sends the remote\'s Home button to GlassTV instead of the TV\'s own home screen: a press goes home, and a hold opens Control Center, over whatever app is in front. It also opens GlassTV when the TV starts, and lets GlassTV put the TV to sleep. GlassTV only looks at the Home button, at another one if you choose one for Control Center, and at which app\'s window opens. It can\'t read anything on the screen.</string>
     <string name="media_service_label">GlassTV What’s Playing</string>
     <string name="ambient_label">GlassTV</string>
 </resources>

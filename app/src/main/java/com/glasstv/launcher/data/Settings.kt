@@ -50,16 +50,11 @@ enum class SaverPlace(val label: String) { Corner("Corner"), Middle("Middle") }
 /** How many pixels it's drawn with. */
 enum class Sharp(val label: String, val wide: Int) { Auto("Auto", 0), Full("1080p", 1920), Less("900p", 1600), Least("720p", 1280) }
 
-/** Music and podcasts in one row, or a row each. */
-enum class ListenRows { Together, Separate }
-
 /** A row the home screen can show, in the order the person chose. */
 enum class RowKind(val label: String) {
     TopRow("Dock"),
     ContinueWatching("Continue Watching"),
     Listening("Music and Podcasts"),
-    Featured("Featured"),
-    Family("Glass Family"),
     Video("Video Apps"),
     Music("Music Apps"),
     Games("Games"),
@@ -145,9 +140,14 @@ class Settings(private val prefs: SharedPreferences, quiet: Boolean = false) {
     var openAtStart by flag("openAtStart") { true }
     var openOnWake by flag("openOnWake") { false }
 
+    // ---- Control Center
+    /** Holding Home in an app opens it there, over that app, and not in GlassTV. */
+    var aboveApps by flag("aboveApps") { true }
+    /** Another button that opens it, by Android's number for it. 0 when it's only Home. */
+    var controlKey by number("controlKey") { 0 }
+
     // ---- the rest
     var lockSettings by flag("lockSettings") { false }
-    var listenRows by saved("listenRows", ListenRows.Together)
     /** Keep a Continue Watching list from what plays in video apps (notification access). */
     var rememberWatching by flag("rememberWatching") { true }
     /** What's been looked for lately, newest first, a line each. */
@@ -200,6 +200,7 @@ class Settings(private val prefs: SharedPreferences, quiet: Boolean = false) {
     private fun <T> kept(from: () -> T, to: (T) -> Unit) = Kept(from, to).also { all += it }
     private inline fun <reified E : Enum<E>> saved(key: String, default: E) = kept({ prefs.getString(key, null)?.let { n -> enumValues<E>().firstOrNull { it.name == n } } ?: default }) { v: E -> prefs.edit().putString(key, v.name).apply() }
     private fun flag(key: String, default: () -> Boolean) = kept({ if (prefs.contains(key)) prefs.getBoolean(key, false) else default() }) { v: Boolean -> prefs.edit().putBoolean(key, v).apply() }
+    private fun number(key: String, default: () -> Int) = kept({ if (prefs.contains(key)) prefs.getInt(key, 0) else default() }) { v: Int -> prefs.edit().putInt(key, v).apply() }
     private fun text(key: String, default: () -> String) = kept({ prefs.getString(key, null) ?: default() }) { v: String -> prefs.edit().putString(key, v).apply() }
 
     companion object {

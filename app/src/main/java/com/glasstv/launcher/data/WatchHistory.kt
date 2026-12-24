@@ -38,7 +38,7 @@ data class Watched(
     val mediaId: String? = null,
     /** Album or podcast art: shown square, not cropped to 16:9. */
     val square: Boolean = false,
-    /** A podcast episode rather than music: for the Podcasts row when music and podcasts are apart. */
+    /** A podcast episode rather than music. */
     val podcast: Boolean = false
 ) {
     fun toProgram(): TvProgram = TvProgram(
@@ -94,9 +94,7 @@ data class Watched(
  * notification access for the Control Center. So it keeps two short lists:
  *
  *   Watching   video apps: Continue Watching
- *   Listening  the Glass family's own audio apps:
- *              Recently Played and Continue Listening, until those apps
- *              share their own rows (see Family.kt)
+ *   Listening  music and podcast apps: Recently Played
  *
  * In files in GlassTV's own storage, and switchable off in Settings,
  * Shows, which also clears them.
@@ -224,7 +222,7 @@ open class PlayHistory(private val dirName: String, private val max: Int, privat
 /** Continue Watching, from what plays in video apps. */
 object WatchHistory : PlayHistory("history", max = 40, dropFinished = true)
 
-/** Recently Played and Continue Listening, from the Glass family's audio apps. */
+/** Recently Played, from music and podcast apps. */
 object ListenHistory : PlayHistory("listening", max = 30, dropFinished = true)
 
 /**
@@ -298,7 +296,7 @@ class PlaybackRecorder(private val context: Context, private val component: Comp
         val artist = listOf(MediaMetadata.METADATA_KEY_ARTIST, MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
             .firstNotNullOfOrNull { k -> md.getString(k)?.takeIf { it.isNotBlank() } }
         // A podcast: from a podcast app, or anything long (a song past twelve minutes is rare).
-        val podcast = kind == Kind.Listen && (Family.isPodcastApp(context, c.packageName) || duration >= SONG_MAX)
+        val podcast = kind == Kind.Listen && (Listening.isPodcastApp(context, c.packageName) || duration >= SONG_MAX)
         // A song (short, with an album) is remembered as its album; an episode as itself.
         val song = kind == Kind.Listen && !podcast && album != null && duration in 1L until 15 * 60_000L
 
@@ -365,7 +363,7 @@ class PlaybackRecorder(private val context: Context, private val component: Comp
     /** Music and podcast apps go to Listening; the rest to Watching. */
     private fun kindOf(pkg: String): Kind? {
         if (pkg == context.packageName) return null
-        if (Family.isAudioFamily(context, pkg) || isAudio(pkg)) return Kind.Listen
+        if (Listening.isOurs(context, pkg) || isAudio(pkg)) return Kind.Listen
         return Kind.Watch
     }
 

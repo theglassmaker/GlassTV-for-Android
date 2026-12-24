@@ -1,5 +1,6 @@
 package com.glasstv.launcher.stage
 
+import com.glasstv.launcher.HomeActivity
 import com.glasstv.launcher.Leaving
 import com.glasstv.launcher.data.Appearance
 import com.glasstv.launcher.data.Settings
@@ -14,6 +15,7 @@ import com.glasstv.launcher.look.Tone
 import com.glasstv.launcher.look.Tones
 import com.glasstv.launcher.look.Type
 import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.max
 
@@ -46,9 +48,10 @@ abstract class Sheet(protected val s: Stage, private val out: FloatArray, protec
         // It starts out as the button it was, and takes on its own color on the way.
         val c = b.shown; val pill = from?.kind == Kind.PILL; val q = if (from == null) 0f else 1 - smooth(0f, .28f, e); val on = if (pill) clamp(from!!.f.v) else 1f; val round = lerp(out[4], r, e); val ink = Tone.mix(c.onContainer, c.litInk, if (pill) on else 0f)
         if (pill) s.g.glow(x, y, w, h, round, c.lit, (if (b.dark) .11f else .10f) * q * on, 20f)
-        s.g.glass(Pane(x, y, w, h, round, Tone.mix(c.container, if (pill) c.lit else Tone.mix(c.container, c.onContainer, .10f), q * on), lerp(b.firm(.56f), 1f, q * on), if (q > 0f) 0 else c.onContainer), s.over(if (b.skin == Skin.MATERIAL) 30f else 0f))
+        s.g.glass(Pane(x, y, w, h, round, Tone.mix(c.container, if (pill) c.lit else Tone.mix(c.container, c.onContainer, .10f), q * on), lerp(b.firm(.56f), 1f, q * on), if (q > 0f) 0 else c.onContainer), s.over(if (b.skin == Skin.MATERIAL) 30f else 0f), if (s.above) smooth(0f, .3f, e) * (if (b.liquid) .88f else .93f) else 1f)
         if (from != null) { val f = 1 - smooth(.02f, .24f, e); if (f > 0f) if (pill) s.home.inside(from, 22f, ink, f) else s.home.face(from, Home.Place(out[0] + out[2] / 2, out[1] + out[3] / 2, out[2], out[3], out[4]), f) }
-        val a = smooth(.62f, .98f, k); if (a > 0f) paint(box[0] + (x - box[0]) * .5f, box[1], a)
+        // What's on it is only ever on the glass, however big that is by now. The last of a glow may go over its edge.
+        val a = smooth(.62f, .98f, k); val spill = 26 * smooth(.93f, 1f, k); if (a > 0f) s.g.within(x - spill, y - spill, w + spill * 2, h + spill * 2) { paint(box[0] + (x - box[0]) * .5f, box[1], a) }
     }
 
     /** What's on it, once it's there: [a] of the way. */
@@ -72,8 +75,12 @@ abstract class Sheet(protected val s: Stage, private val out: FloatArray, protec
     companion object { fun from(n: Node?): FloatArray = if (n == null) floatArrayOf(440f, 500f, 80f, 40f, 20f) else floatArrayOf(n.x, 22f, n.w, 36f, 18f) }
 }
 
-/** What isn't an app: what's playing, light and dark, the weather, sleep, and the way into both settings. */
-class ControlCenter(s: Stage, button: Node? = s.home.lines[0].nodes.lastOrNull()) : Sheet(s, from(button), floatArrayOf(Home.X0 + Home.WIDE - 330, 16f, 336f, 0f), from = button?.takeIf { s.home.down < 20f && s.page == null }) {
+/**
+ * What isn't an app: what's playing, light and dark, the weather, sleep, and the way
+ * into both settings. Over another app it's the time and the weather instead of what
+ * only the home screen has, and it comes from the same corner.
+ */
+class ControlCenter(s: Stage, button: Node? = if (s.above) null else s.home.lines[0].nodes.lastOrNull()) : Sheet(s, if (s.above) floatArrayOf(870f, 22f, 36f, 36f, 18f) else from(button), floatArrayOf(Home.X0 + Home.WIDE - 330, 16f, 336f, 0f), from = button?.takeIf { s.home.down < 20f && s.page == null }) {
 
     private val states = HashMap<String, () -> String>()
     /** How far down what's playing is. */
@@ -82,26 +89,29 @@ class ControlCenter(s: Stage, button: Node? = s.home.lines[0].nodes.lastOrNull()
     init { build(true) }
 
     private fun build(first: Boolean = false) {
-        val m = s.motion; val pad = 12f; val half = 152f; val out = ArrayList<Spot>(); states.clear(); var y = pad; val now = s.scene.now; val host = s.host
+        val m = s.motion; val pad = 12f; val half = 152f; val out = ArrayList<Spot>(); states.clear(); var y = if (s.above) pad + HEAD else pad; val now = s.scene.now; val host = s.host
         // Side by side when there are two of them: one above the other, it all wouldn't fit.
-        val news = Updates.newer; val both = news != null && !s.store.homeReady; val wide = if (both) half else 312f
+        val news = Updates.newer.takeIf { !s.above }; val ready = s.above || s.store.homeReady; val both = news != null && !ready; val wide = if (both) half else 312f
         if (news != null) { out += Spot("update", pad, y, wide, 52f, m, 19f, "update", if (both) "GlassTV ${news.version}" else "GlassTV ${news.version} Is Here") { close { s.over = UpdateSheet(s) } }; states["update"] = { "See what’s new" } }
-        if (!s.store.homeReady) { out += Spot("home", if (both) pad + half + 8 else pad, y, wide, 52f, m, 19f, "home", if (both) "Home Button" else "Set Up the Home Button") { close { host.main { Leaving.accessibility(s.context) } } }; states["home"] = { if (both) "Set it up" else "So it opens GlassTV" } }
-        if (news != null || !s.store.homeReady) y += 60
+        if (!ready) { out += Spot("home", if (both) pad + half + 8 else pad, y, wide, 52f, m, 19f, "home", if (both) "Home Button" else "Set Up the Home Button") { close { host.main { Leaving.accessibility(s.context) } } }; states["home"] = { if (both) "Set it up" else "So it opens GlassTV" } }
+        if (news != null || !ready) y += 60
         player = y - pad
         if (now != null) { out += Spot("previous", pad + 112, y + 56, 44f, 34f, m, 17f, "previous", "Previous") { host.main { it.nowPlaying.previous() } }; out += Spot("play", pad + 162, y + 56, 74f, 34f, m, 14f, "play", "Play", { true }) { s.hear(Sound.TAP); host.main { it.nowPlaying.playPause() } }; out += Spot("next", pad + 242, y + 56, 44f, 34f, m, 17f, "next", "Next") { host.main { it.nowPlaying.next() } }; y += 108 }
-        else if (!s.store.mediaAccess) { out += Spot("media", pad, y, 312f, 52f, m, 19f, "bell", "See What’s Playing") { close { host.main { Leaving.media(s.context) } } }; states["media"] = { "Allow notification access" }; y += 60 }
-        for ((i, a) in Appearance.entries.withIndex()) out += Spot(a.name, pad + i * 106, y, 100f, 42f, m, 21f, a.name.lowercase(), a.label, { s.set.appearance == a }) { host.main { it.settings.appearance = a } }; y += 52
-        fun tile(id: String, i: Int, mark: String, name: String, state: () -> String, on: () -> Boolean = { false }, act: () -> Unit) { out += Spot(id, pad + (i % 2) * (half + 8), y + (i / 2) * 66, half, 58f, m, 19f, mark, name, on, act); states[id] = state }
-        tile("live", 0, "partly", "Live Weather", { if (s.set.behind == Settings.LIVE) "On" else "Off" }, { s.set.behind == Settings.LIVE }) { host.main { it.settings.behind = if (it.settings.behind == Settings.LIVE) Settings.SHOWS else Settings.LIVE } }
-        tile("sleep", 1, "sleep", "Sleep Timer", { Asleep.left() }, { Asleep.on }) { host.main { Asleep.next(s.context) ; s.wake() } }
-        tile("saver", 2, "saver", "Screensaver", { "Start now" }) { close { s.dissolve(); s.page = Saver(s) } }
-        val input = s.store.inputs.firstOrNull(); if (input != null) tile("input", 3, "input", input.label, { "Switch to it" }) { close { host.open(Item(input.id, Kind.INPUT, input.label, input = input)) } } else tile("remotes", 3, "bluetooth", "Bluetooth", { "Remotes and speakers" }) { close { host.main { Leaving.bluetooth(s.context) } } }
-        tile("wifi", 4, if (Online.now(s.context)) "wifi" else "offline", "Internet", { if (Online.now(s.context)) "Connected" else "Not connected" }) { close { host.main { Leaving.wifi(s.context) } } }
-        tile("display", 5, "display", "Display", { "Picture and sound" }) { close { host.main { Leaving.display(s.context) } } }
+        else if (!s.store.mediaAccess && !s.above) { out += Spot("media", pad, y, 312f, 52f, m, 19f, "bell", "See What’s Playing") { close { host.main { Leaving.media(s.context) } } }; states["media"] = { "Allow notification access" }; y += 60 }
+        if (!s.above) { for ((i, a) in Appearance.entries.withIndex()) out += Spot(a.name, pad + i * 106, y, 100f, 42f, m, 21f, a.name.lowercase(), a.label, { s.set.appearance == a }) { host.main { it.settings.appearance = a } }; y += 52 }
+        var i = 0; fun tile(id: String, mark: String, name: String, state: () -> String, on: () -> Boolean = { false }, act: () -> Unit) { out += Spot(id, pad + (i % 2) * (half + 8), y + (i / 2) * 66, half, 58f, m, 19f, mark, name, on, act); states[id] = state; i++ }
+        // Over another app, what's part of GlassTV's own screen opens there.
+        fun there(what: String) = close { host.main { HomeActivity.open(s.context, what) } }
+        if (!s.above) tile("live", "partly", "Live Weather", { if (s.set.behind == Settings.LIVE) "On" else "Off" }, { s.set.behind == Settings.LIVE }) { host.main { it.settings.behind = if (it.settings.behind == Settings.LIVE) Settings.SHOWS else Settings.LIVE } }
+        tile("sleep", "sleep", "Sleep Timer", { Asleep.left() }, { Asleep.on }) { host.main { Asleep.next(s.context) ; s.wake() } }
+        tile("saver", "saver", "Screensaver", { "Start now" }) { if (s.above) there(HomeActivity.SAVER) else close { s.dissolve(); s.page = Saver(s) } }
+        val input = s.store.inputs.firstOrNull(); if (input != null) tile("input", "input", input.label, { "Switch to it" }) { close { host.open(Item(input.id, Kind.INPUT, input.label, input = input)) } } else tile("remotes", "bluetooth", "Bluetooth", { "Remotes and more" }) { close { host.main { Leaving.bluetooth(s.context) } } }
+        tile("wifi", if (Online.now(s.context)) "wifi" else "offline", "Internet", { if (Online.now(s.context)) "Connected" else "Not connected" }) { close { host.main { Leaving.wifi(s.context) } } }
+        tile("display", "display", "Display", { "Picture and sound" }) { close { host.main { Leaving.display(s.context) } } }
+        if (s.above) tile("find", "search", "Search", { "Apps and shows" }) { there(HomeActivity.SEARCH) }
         y += 3 * 66 + 2
-        out += Spot("set", pad, y, half, 42f, m, 21f, "widgets", "GlassTV") { close { SettingsPage.open(s) } }; out += Spot("tv", pad + half + 8, y, half, 42f, m, 21f, "settings", "TV Settings") { close { host.main { Leaving.settings(s.context) } } }
-        box = floatArrayOf(box[0], box[1], box[2], y + 42 + pad); lay(out, if (first) out.firstOrNull { it.id == "play" } ?: out.first { it.id == s.set.appearance.name } else here)
+        out += Spot("set", pad, y, half, 42f, m, 21f, "widgets", "GlassTV") { if (s.above) there(HomeActivity.SETTINGS) else close { SettingsPage.open(s) } }; out += Spot("tv", pad + half + 8, y, half, 42f, m, 21f, "settings", "TV Settings") { close { host.main { Leaving.settings(s.context) } } }
+        box = floatArrayOf(box[0], box[1], box[2], y + 42 + pad); lay(out, if (first) out.firstOrNull { it.id == "play" } ?: out.first { it.id == if (s.above) "sleep" else s.set.appearance.name } else here)
     }
 
     private var was = s.scene.now?.title
@@ -119,7 +129,18 @@ class ControlCenter(s: Stage, button: Node? = s.home.lines[0].nodes.lastOrNull()
             for (id in arrayOf("previous", "play", "next")) { val it = spots.firstOrNull { q -> q.id == id } ?: continue; val i = s.button(x + it.x, y + it.y, it.w, it.h, it.r, it.f.v, it.on(), a, ink); t.mark(if (id == "play" && now.isPlaying) "pause" else it.mark, 20f, x + it.x + it.w / 2, y + it.y + it.h / 2, i, a) }
         }
         for (it in spots) { val st = states[it.id]; if (st != null) tiled(it, st(), x, y, a) else if (it.w >= 100f) labeled(it, x, y, a) }
+        if (s.above) head(x, y, a)
     }
+
+    /** What time it is and what it's like outside, which an app in front hides. */
+    private fun head(x: Float, y: Float, a: Float) {
+        val t = s.type; val i = s.back.shown.onContainer; val at = Date(); val right = x + box[2] - 24; val f = s.scene.forecast?.takeIf { s.set.weather && at.time - it.fetchedAt < 2 * 3_600_000L }; val day = SimpleDateFormat("EEEE, MMM d", Locale.US).format(at)
+        t.say(s.home.clockOf(at).ifEmpty { SimpleDateFormat("h:mm", Locale.US).format(at) }, Face.TITLE, 31f, x + 23, y + 47, i, a, space = -.01f)
+        if (f == null) return t.say(day, bold, 13f, right, y + 41, i, a, Type.Align.RIGHT).let {}
+        val degrees = "${f.now.temperature}°"; t.say(day, bold, 13f, right, y + 32, i, a, Type.Align.RIGHT); t.say(degrees, mid, 12.5f, right, y + 50, i, a * .85f, Type.Align.RIGHT); t.mark(Outside.mark(f.now.sky, Outside.up(f)), 17f, right - t.measure(degrees, mid, 12.5f) - 13, y + 45.8f, i, a * .85f)
+    }
+
+    private companion object { const val HEAD = 54f }
 }
 
 /** The weather: now, the next hours and the next days. */

@@ -43,10 +43,6 @@ class LauncherStore private constructor(val context: Context) {
     var previews: Map<String, List<TvProgram>> by told(emptyMap())
         private set
 
-    /** The Featured row: a few from every app, in turn. */
-    var featured: List<TvProgram> by told(emptyList())
-        private set
-
     var inputs: List<TvInput> by told(emptyList())
         private set
 
@@ -63,11 +59,9 @@ class LauncherStore private constructor(val context: Context) {
         private set
     private var providerCounts: Map<String, Int> = emptyMap()
 
-    /** Rows from the Glass family: what its apps share, or what GlassTV saw them play. */
-    var familyRows: List<FamilyRow> by told(emptyList())
+    /** Music and podcasts: what was last played, in any app for it. */
+    var listening: List<TvProgram> by told(emptyList())
         private set
-    private var sharedFamily: List<FamilyRow> = emptyList()
-    private var familySharers: Set<String> = emptySet()
     private var installedPackages: Set<String> = emptySet()
 
     /** What the TV provider said last time, for Settings. */
@@ -90,6 +84,10 @@ class LauncherStore private constructor(val context: Context) {
     var homeReady: Boolean by told(false)
         private set
 
+    /** Whether it does by the accessibility service, which can do more than that. */
+    var serviceOn: Boolean by told(false)
+        private set
+
     /** Whether Android lets GlassTV read other apps' shows (READ_TV_LISTINGS). */
     var tvAccess: Boolean by told(false)
         private set
@@ -105,7 +103,7 @@ class LauncherStore private constructor(val context: Context) {
         ListenHistory.ensureLoaded(context)
         // Called on the main thread whenever something new plays (or is forgotten).
         WatchHistory.addListener { applySources() }
-        ListenHistory.addListener { applyFamily() }
+        ListenHistory.addListener { applyListening() }
     }
 
     /** The name shown for an app: the person's rename, or the app's own. */
@@ -131,9 +129,7 @@ class LauncherStore private constructor(val context: Context) {
             val next = withContext(Dispatchers.IO) { TvContent.watchNext(context, installed) }
             val featuredByApp = withContext(Dispatchers.IO) { TvContent.previews(context, installed) }
             val tvInputs = withContext(Dispatchers.IO) { Inputs.list(context) }
-            val sharers = withContext(Dispatchers.IO) { Family.sharers(context).keys }
             val asked = withContext(Dispatchers.IO) { Finding.takers(context, list) }
-            val fromFamily = withContext(Dispatchers.IO) { Family.read(context, installed) }
             sharedWatchNext = next
             sharedPreviews = featuredByApp
             val counts = HashMap<String, Int>()
@@ -142,17 +138,15 @@ class LauncherStore private constructor(val context: Context) {
             providerCounts = counts
             providerReport = TvContent.lastReport
             installedPackages = installed
-            familySharers = sharers
-            sharedFamily = fromFamily
             applySources()
-            applyFamily()
+            applyListening()
             if (tvInputs != inputs) inputs = tvInputs
             if (asked.map { it.packageName } != takers.map { it.packageName }) takers = asked
         }
     }
 
     /**
-     * Rebuilds Continue Watching, the shelves and Featured from what apps
+     * Rebuilds Continue Watching and the shelves from what apps
      * share, leaving out any app switched off in Settings. No
      * reading involved, so a switch takes effect at once.
      */
@@ -179,40 +173,12 @@ class LauncherStore private constructor(val context: Context) {
         val byApp = sharedPreviews.filterKeys { it !in off }
         if (row != watchNext) watchNext = row
         if (byApp != previews) previews = byApp
-        val next = TvContent.featured(byApp, row)
-        if (next != featured) featured = next
     }
 
-    /**
-     * The family rows: each sharing app's own, then for family apps that don't
-     * share yet, one built from what played. A row title two apps both use
-     * gets the app's name after it.
-     */
-    private fun applyFamily() {
-        val rows = sharedFamily.filter { it.packageName !in layout.hidden }
-        val counts = rows.groupingBy { it.title }.eachCount()
-        val labels = apps.associate { it.packageName to labelOf(it) }
-        val named = rows.map { r ->
-            if ((counts[r.title] ?: 0) > 1) r.copy(title = r.title + " in " + (labels[r.packageName] ?: "")) else r
-        }
-        if (named != familyRows) familyRows = named
-    }
-
-    /**
-     * The Music & podcasts row (or rows), from what played in audio apps that
-     * don't share their own. Read by the home screen, which redraws it as
-     * [ListenHistory] or the together/apart setting changes.
-     */
-    fun listeningRows(): List<FamilyRow> {
-        if (!settings.rememberWatching) return emptyList()
-        return Family.listeningRows(
-            items = ListenHistory.items,
-            sharing = familySharers,
-            installed = installedPackages,
-            hidden = layout.hidden,
-            together = settings.listenRows == ListenRows.Together,
-            isPodcast = { w -> w.podcast || w.duration >= 12 * 60_000L || Family.isPodcastApp(context, w.packageName) }
-        )
+    /** Reads what was last played again. */
+    private fun applyListening() {
+        val row = if (settings.rememberWatching) Listening.row(ListenHistory.items, installedPackages) else emptyList()
+        if (row != listening) listening = row
     }
 
     /** Settings, Shows: an app's shows in or out of every row. */
@@ -229,7 +195,7 @@ class LauncherStore private constructor(val context: Context) {
             ListenHistory.clear(context)
         }
         applySources()
-        applyFamily()
+        applyListening()
     }
 
     fun forgetWatched(key: String) {
@@ -289,7 +255,7 @@ class LauncherStore private constructor(val context: Context) {
     }
 
     fun refreshAccess() {
-        homeReady = isHomeServiceOn(context) || isDefaultHome(context)
+        serviceOn = isHomeServiceOn(context); homeReady = serviceOn || isDefaultHome(context)
         tvAccess = TvContent.hasPermission(context)
         mediaAccess = NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
     }
@@ -300,6 +266,13 @@ class LauncherStore private constructor(val context: Context) {
         set(value) {
             prefs.edit().putBoolean(KEY_ASKED_TV, value).apply()
         }
+
+    /** Where the home screen was left, as a row and which one in it. Forgotten when the TV starts again. */
+    var place: Pair<String, String>?
+        get() = prefs.getString(KEY_PLACE, null)?.split('\n')?.takeIf { it.size == 3 && it[0] == "$started" }?.let { it[1] to it[2] }
+        set(value) { prefs.edit().putString(KEY_PLACE, value?.let { "$started\n${it.first}\n${it.second}" }).apply() }
+    /** How many times this TV has been started. */
+    private val started by lazy { android.provider.Settings.Global.getInt(context.contentResolver, android.provider.Settings.Global.BOOT_COUNT, 0) }
 
     /** Settings, Home Screen, Reset the Dock: back to the suggested apps. */
     fun resetTopRow() {
@@ -327,6 +300,7 @@ class LauncherStore private constructor(val context: Context) {
 
     companion object {
         private const val KEY_ASKED_TV = "askedTvAccess"
+        private const val KEY_PLACE = "place"
 
         private val PREFERRED = listOf(
             "com.google.android.youtube.tv",

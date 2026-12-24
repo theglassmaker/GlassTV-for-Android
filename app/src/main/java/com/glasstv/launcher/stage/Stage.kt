@@ -41,8 +41,6 @@ interface Host {
     fun wake()
     fun open(i: Item)
     fun gemini()
-    /** Has the assistant answer [words]. */
-    fun ask(words: String) = Unit
     fun openPlaying()
     /** Brings the TV's keyboard up over [start]. [said] is told what's typed as it is, and [done] when it's finished; null if it was put away. */
     fun type(start: String, words: Boolean, said: (String) -> Unit, done: (String?) -> Unit)
@@ -59,6 +57,8 @@ interface Host {
     fun awake(on: Boolean) = Unit
     /** Nothing can be drawn on this TV, and this is why. */
     fun failed(why: Throwable) = Unit
+    /** What was over another app has gone again. */
+    fun done() = Unit
 }
 
 /** Something over the home screen: a menu, a sheet. The home screen is held still behind it. */
@@ -93,8 +93,11 @@ interface Page {
  * so the remote never waits for anything else the TV is doing: a frame is only
  * ever what's on the screen, from the back forward, and when nothing moves
  * nothing is drawn at all.
+ *
+ * [above]: it's over another app. Then there's nothing of its own on it but a sheet,
+ * and that app can be seen all round it.
  */
-class Stage(val context: Context, val store: LauncherStore, val host: Host, val helpers: Executor) {
+class Stage(val context: Context, val store: LauncherStore, val host: Host, val helpers: Executor, val above: Boolean = false) {
 
     lateinit var g: Painter; private set
     lateinit var type: Type; private set
@@ -109,7 +112,7 @@ class Stage(val context: Context, val store: LauncherStore, val host: Host, val 
 
     /** What's over the home screen, and what's in its place. */
     var over: Over? = null
-        set(v) { field = v; home.gone = (v as? Sheet)?.from; stale = true; settling = .5f; wake() }
+        set(v) { field = v; home.gone = (v as? Sheet)?.from; stale = true; settling = .5f; wake(); if (above && v == null) host.done() }
     /** How long what's under a sheet still has to come to rest. */
     private var settling = 0f
     var page: Page? = null
@@ -133,7 +136,7 @@ class Stage(val context: Context, val store: LauncherStore, val host: Host, val 
     fun start(w: Int, h: Int, screen: Int = 0) {
         cover = null; if (made) { back.forget(true); home.forget(true); type.clear(true); pictures.clear(true); held = null; soft = null; spare = null; old = null }
         g = Painter(); g.screen = screen; g.size(w, h); type = Type(fonts, g).also { it.look = back.skin }; pictures = Pictures(context, fonts, g, helpers) { wake() }; made = true
-        if (shown) home.set(scene); stale = true; back.fresh = true
+        if (shown && !above) home.set(scene); stale = true; back.fresh = true
     }
 
     /** The screen's another size. */
@@ -147,7 +150,8 @@ class Stage(val context: Context, val store: LauncherStore, val host: Host, val 
         val s = set; val look = "${s.look}${s.finish}${s.appearance}${s.glow}${s.behind}${s.dim}${s.previews}${s.tileSize}${s.names}"; val restyled = shown && look != setAs
         if (restyled || !shown) dissolve(); setAs = look; motion.calm = s.lessMotion; home.motion.calm = s.lessMotion
         val first = !shown || scene.rows.isEmpty(); scene = next; shown = true; type.look = back.skin; if (first) dissolve()
-        home.set(next); if (restyled) { back.again(); back.fresh = true }; stale = true; changed(); wake()
+        if (above) { if (restyled) { back.again(); back.fresh = true }; stale = true; return wake() }
+        home.set(next); if (restyled) { home.again(); home.corner(); back.again(); back.fresh = true }; stale = true; changed(); wake()
     }
 
     /** What's told when the scene has changed: a page that shows some of it. */
@@ -163,6 +167,7 @@ class Stage(val context: Context, val store: LauncherStore, val host: Host, val 
     /** Moves everything on by [dt] seconds, and says how soon it wants to be asked again. */
     fun step(dt: Float): Pace {
         var busy = pictures.next(dt); if (busy) stale = true
+        if (above) { if (back.step(dt, true)) { busy = true; stale = true }; if (motion.step(dt)) busy = true; if (over?.step(dt) == true) busy = true; type.next(); return if (busy) Pace.FULL else Pace.REST }
         if (home.step(dt)) { busy = true; stale = true }
         if (settling > 0f) { settling -= dt; if (over != null && page != null) stale = true }
         val still = over != null || page?.let { !it.sky } ?: false
@@ -193,13 +198,42 @@ class Stage(val context: Context, val store: LauncherStore, val host: Host, val 
     private fun whole(f: Frame?) = f ?: g.frame((Painter.WIDE * g.scale).toInt(), (Painter.TALL * g.scale).toInt())
     private fun small(f: Frame?) = f ?: g.frame((160 * g.scale).toInt(), (90 * g.scale).toInt())
 
+    /**
+     * Whether there's a window on the screen to see any of this in. An app in front
+     * takes it away, and Android brings it back over the app by itself, fading it in.
+     * That's all there is to see of coming home: nothing here moves meanwhile.
+     */
+    var seen = false; private set
+    /** The window has gone, so what was opening has opened. */
+    fun leave() { seen = false; leaving = 0f; if (page is Opening) page = null; if (above) { if (over != null) over = null } else home.here?.let { store.place = it.line.id to it.item.key } }
+    /** There's a window. Whatever has changed since the last one is as it should be from the first frame on. */
+    fun arrive() { if (!seen) { seen = true; if (!above) rest() }; stale = true }
+    /** Everything is where it was going, at once. */
+    fun rest() { home.rest(); motion.finish(); back.rest(); stale = true; wake() }
+
     /** Lets what's on the screen now go out over whatever's next. */
-    fun dissolve() { if (!made || !drawn) return; val f = whole(old); old = f; if (leaving > .5f) return; paint(f, false); leaving = 1f; wake() }
+    fun dissolve() { if (!made || !drawn || !seen) return; val f = whole(old); old = f; if (leaving > .5f) return; paint(f, false); leaving = 1f; wake() }
     private var drawn = false
 
     fun draw() { paint(null, true); drawn = true }
 
+    /**
+     * Draws Control Center once without anybody seeing it, before it's to come up over
+     * an app: what's written on it takes a moment the first time.
+     */
+    fun warm() { if (over != null) return; val c = ControlCenter(this); motion.finish(); above(c) }
+
+    /** Over another app. What the sheet's glass sees is a page in that app's colors, since the app itself can't be. */
+    private fun above(o: Over?) {
+        if (o != null) {
+            val h = held ?: g.frame((320 * g.scale).toInt(), (180 * g.scale).toInt()).also { held = it; stale = true }
+            if (stale) { stale = false; back.ready(0f, false); g.into(h); back.draw(0f, true); val a = small(soft).also { soft = it }; val b = small(spare).also { spare = it }; g.soften(h.tex, a, b, 5f) }
+        }
+        g.into(null); if (o != null) { g.veil(0xFF000000.toInt(), (if (back.dark) DARKER else LIGHTER) * o.veil); o.draw() }
+    }
+
     private fun paint(into: Frame?, all: Boolean) {
+        if (above) return above(over)
         val p = page; val o = over
         // A sheet can be over a page as well as over the home screen.
         val on = p?.takeIf { it.whole && o != null }
@@ -243,6 +277,7 @@ class Stage(val context: Context, val store: LauncherStore, val host: Host, val 
 
     private fun pressed(p: Press) {
         wake(); val o = over; val q = page
+        if (above) { if (p == Press.HOME || p == Press.CONTROL) { hear(Sound.BACK); o?.close() } else if (p == Press.PLAY) { hear(Sound.TAP); host.main { it.nowPlaying.playPause() } } else o?.press(p); return }
         if (q != null) { if (o == null || !q.whole) return q.press(p); if (p != Press.HOME && p != Press.CONTROL) return o.press(p); over = null; return q.press(p) }
         if (p == Press.CONTROL) { hear(if (o is ControlCenter) Sound.BACK else Sound.OPEN); if (o is ControlCenter) o.close() else if (o == null) over = ControlCenter(this) else o.close { over = ControlCenter(this) }; return }
         if (p == Press.HOME) { if (o != null) hear(Sound.BACK); o?.close(); home.first(); return }
@@ -255,6 +290,24 @@ class Stage(val context: Context, val store: LauncherStore, val host: Host, val 
             p == Press.HOLD -> if (n.kind != Kind.PILL) over = Menu.of(this, n)
             p == Press.OK -> ok(n)
         }
+    }
+
+    /**
+     * The Home button. A hold opens Control Center over wherever you were, or closes it.
+     * [away]: something else was in front. Then a press is the way out of that, and you're
+     * back where you left off. Otherwise it goes back to the [start].
+     */
+    fun homeKey(held: Boolean, away: Boolean, start: Boolean = !away) {
+        // Then Android is already bringing this up, so it's all as it should be at once. What can still be seen of before goes out over it.
+        if (away) { dissolve(); if (page is Opening) page = null }
+        val q = page
+        when {
+            held -> if (over is ControlCenter) over?.close() else if (q !is Welcome) { page = null; over = ControlCenter(this) }
+            q is Opening -> q.back()
+            q != null && (start || q is Welcome) -> press(Press.HOME)
+            else -> { over?.close(); (q as? SettingsPage)?.close(); page = null; if (start) home.first() else home.stay() }
+        }
+        if (away) rest()
     }
 
     private fun ok(n: Node) {

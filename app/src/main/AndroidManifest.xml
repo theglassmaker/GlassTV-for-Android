@@ -86,9 +86,6 @@
         <intent>
             <action android:name="android.intent.action.VOICE_COMMAND" />
         </intent>
-        <intent>
-            <action android:name="android.intent.action.WEB_SEARCH" />
-        </intent>
         <!-- Apps that take a search from GlassTV's own (Finding.kt). -->
         <intent>
             <action android:name="android.intent.action.SEARCH" />
@@ -100,10 +97,6 @@
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="market" />
-        </intent>
-        <!-- Apps that put their own rows on GlassTV (GLASS-FAMILY.md). -->
-        <intent>
-            <action android:name="com.glassfamily.action.SHARE" />
         </intent>
     </queries>
 

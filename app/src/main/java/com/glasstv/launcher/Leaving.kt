@@ -1,5 +1,6 @@
 package com.glasstv.launcher
 
+import android.app.Activity
 import android.app.ActivityOptions
 import android.content.ComponentName
 import android.content.Context
@@ -143,6 +144,8 @@ object Leaving {
 
 internal fun Context.tryStart(intent: Intent): Boolean =
     try {
+        // From the Home button's service there's no screen of GlassTV's own to go on from.
+        if (this !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         startActivity(intent)
         true
     } catch (e: Exception) {

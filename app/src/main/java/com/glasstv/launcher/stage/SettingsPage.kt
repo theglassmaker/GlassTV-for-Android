@@ -2,6 +2,7 @@ package com.glasstv.launcher.stage
 
 import com.glasstv.launcher.Assistant
 import com.glasstv.launcher.Leaving
+import com.glasstv.launcher.Remote
 import com.glasstv.launcher.R
 import com.glasstv.launcher.TvSaver
 import com.glasstv.launcher.data.AmbientSource
@@ -10,10 +11,8 @@ import com.glasstv.launcher.data.Changes
 import com.glasstv.launcher.data.ClockStyle
 import com.glasstv.launcher.data.CrashLog
 import com.glasstv.launcher.data.Dim
-import com.glasstv.launcher.data.Family
 import com.glasstv.launcher.data.Finish
 import com.glasstv.launcher.data.Glow
-import com.glasstv.launcher.data.ListenRows
 import com.glasstv.launcher.data.Look
 import com.glasstv.launcher.data.LauncherStore
 import com.glasstv.launcher.data.LocalPictures
@@ -49,7 +48,10 @@ class SettingsPage private constructor(private val s: Stage, open: String) : Pag
     private class Section(id: String, name: String, mark: String, val color: Int, y: Float, m: Motion) : Spot(id, 46f, y, 216f, 42f, m, 21f, mark, name)
 
     private enum class Look2 { TILE, SMALL, OPTION, SWITCH, GO, ROW }
-    private class Entry(id: String, val kind: Look2, x: Float, y: Float, w: Float, h: Float, m: Motion, mark: String = "", name: String = "", on: () -> Boolean = NEVER, act: () -> Unit = {}, val color: Int = 0, val state: () -> String = { "" }, val pic: () -> Tex? = { null }, val app: com.glasstv.launcher.data.TvApp? = null, val row: RowKind? = null) : Spot(id, x, y, w, h, m, 18f, mark, name, on, act)
+    private class Entry(id: String, val kind: Look2, x: Float, y: Float, w: Float, h: Float, m: Motion, mark: String = "", name: String = "", on: () -> Boolean = NEVER, act: () -> Unit = {}, val color: Int = 0, val state: () -> String = { "" }, val pic: () -> Tex? = { null }, val app: com.glasstv.launcher.data.TvApp? = null, val row: RowKind? = null) : Spot(id, x, y, w, h, m, 18f, mark, name, on, act) {
+        /** How far it still is from its place, after rows have changed theirs. */
+        val lag = m.spring(0f, 300f, .78f)
+    }
     /** What's written between them. */
     private class Words(val text: String, val y: Float, val head: Boolean, val row: Boolean = false, val mark: String = "", val color: Int = 0)
 
@@ -78,7 +80,7 @@ class SettingsPage private constructor(private val s: Stage, open: String) : Pag
     private fun build() {
         val out = ArrayList<Entry>(); val said = ArrayList<Words>(); var y = 86f; val set = s.set; val store = s.store
         fun head(t: String) { if (y > 90f) y += 16; said += Words(t, y + 13, true); y += 30 }
-        fun note(t: String) { for (l in s.type.wrap(t, Face.MID, 12.5f, WD - 12, 6)) { said += Words(l, y + 12, false); y += 18 }; y += 10 }
+        fun note(t: String) { if (out.isNotEmpty()) y += 6; for (l in s.type.wrap(t, Face.MID, 12.5f, WD - 12, 6)) { said += Words(l, y + 12, false); y += 18 }; y += 10 }
         fun <T> seg(id: String, name: String, mark: String, color: Long, now: () -> T, options: List<Pair<T, String>>, to: (LauncherStore, T) -> Unit) {
             said += Words(name, y, false, true, mark, color.toInt()); var x = L + WD - 12
             for ((v, text) in options.reversed()) { val w = 30 + s.type.measure(text, Face.BOLD, 13f); x -= w; out += Entry("$id:$v", Look2.OPTION, x, y + 10, w, 36f, m, name = text, on = { now() == v }, act = set { to(it, v) }); x -= 6 }; y += 59
@@ -106,7 +108,7 @@ class SettingsPage private constructor(private val s: Stage, open: String) : Pag
             }
             "home" -> {
                 note("OK shows a row or hides it. Hold OK to move one, and press it again to put it down.")
-                for (r in store.layout.rows) { out += Entry("r:${r.kind}", Look2.ROW, L, y, WD, 48f, m, MARKS[r.kind.ordinal], r.kind.label, { store.layout.rows.firstOrNull { it.kind == r.kind }?.visible == true }, set { it.layoutStore.setRowVisible(r.kind, !r.visible) }, COLORS[r.kind.ordinal % COLORS.size].toInt(), { emptyWhy(r.kind) }, row = r.kind); y += 51 }; y += 14
+                for (r in shown()) { out += Entry("r:${r.kind}", Look2.ROW, L, y, WD, 48f, m, MARKS[r.kind.ordinal], r.kind.label, { store.layout.rows.firstOrNull { it.kind == r.kind }?.visible == true }, set { it.layoutStore.setRowVisible(r.kind, !r.visible) }, COLORS[r.kind.ordinal % COLORS.size].toInt(), { emptyWhy(r.kind) }, row = r.kind); y += 51 }; y += 14
                 seg("size", "App Size", "apps", 0xFF2F7BF6, { set.tileSize }, TileSize.entries.map { it to it.label }) { t, v -> t.settings.tileSize = v }
                 seg("names", "App Names", "text", 0xFF5E5CE6, { set.names }, Names.entries.map { it to it.label }) { t, v -> t.settings.names = v }
                 switch("previews", "Previews Above the Dock", "saver", 0xFFF08A2C, { set.previews }) { t, v -> t.settings.previews = v }
@@ -116,7 +118,6 @@ class SettingsPage private constructor(private val s: Stage, open: String) : Pag
             "shows" -> {
                 if (!store.tvAccess) go("access", "Let GlassTV See Your Shows", "watch", 0xFFE5484D, { "Android asks once" }) { s.host.main { Leaving.askShows?.invoke() } }
                 switch("remember", "Remember What I Watch and Play", "resume", 0xFF2F7BF6, { set.rememberWatching }, state = { if (store.mediaAccess) "It stays on this TV" else "Needs notification access, in This TV" }) { t, v -> t.setRememberWatching(v) }
-                switch("apart", "Podcasts in Their Own Row", "note", 0xFFB05CE8, { set.listenRows == ListenRows.Separate }) { t, v -> t.settings.listenRows = if (v) ListenRows.Separate else ListenRows.Together }
                 if (set.rememberWatching) go("forget", "Forget It All", "bin", 0xFFE5484D, act = { s.host.main { it.clearWatched() }; s.say("Forgotten", "check") })
                 head("Apps"); val sharing = store.sharing
                 val named = Sources.pinned.mapNotNull { q -> q.packages.firstNotNullOfOrNull { s.scene.apps[it] }?.let { it to q.packages } }; val others = s.scene.apps.values.filter { a -> !Sources.isPinned(a.packageName) && ((sharing[a.packageName] ?: 0) > 0 || a.packageName in set.disabledSources) }.sortedBy { store.labelOf(it).lowercase() }.map { it to listOf(it.packageName) }
@@ -172,6 +173,10 @@ class SettingsPage private constructor(private val s: Stage, open: String) : Pag
                 go("media", "What’s Playing", "note", 0xFFB05CE8, { if (store.mediaAccess) "Allowed" else "Allow it" }) { s.host.main { Leaving.media(s.context) } }
                 go("access", "Your Shows", "watch", 0xFFE5484D, { if (store.tvAccess) "Allowed" else "Allow it" }) { if (!store.tvAccess) s.host.main { Leaving.askShows?.invoke() } else s.say("Already allowed", "check") }
                 if (!store.homeReady && Leaving.blocked(s.context)) note(Leaving.BLOCKED)
+                head("Control Center"); val service = { if (store.serviceOn) "" else "Needs the Home button" }
+                switch("above", "Open It over Any App", "widgets", 0xFF5E5CE6, { set.aboveApps }, state = service) { t, v -> t.settings.aboveApps = v }
+                go("button", "Another Button for It", "remote", 0xFF3F9A86, { if (!store.serviceOn) service() else if (set.controlKey == 0) "Only Home" else Remote.name(set.controlKey) }) { if (store.serviceOn) s.over = ButtonSheet(s) else s.host.main { Leaving.accessibility(s.context) } }
+                note("Hold Home in an app, and it comes up over that app, while what’s playing goes on.")
                 head("Open GlassTV"); val need = { if (store.homeReady) "" else "Needs the Home button" }
                 switch("boot", "When the TV Starts", "tv", 0xFF35B56A, { set.openAtStart }, state = need) { t, v -> t.settings.openAtStart = v }
                 switch("wake", "When the TV Wakes Up", "light", 0xFFF0B429, { set.openOnWake }, state = need) { t, v -> t.settings.openOnWake = v }
@@ -189,12 +194,16 @@ class SettingsPage private constructor(private val s: Stage, open: String) : Pag
                 go("x", "The Glass Maker on X", "x", 0xFF1A1A1E, { "@thegIassmaker" }) { s.over = LinkSheet(s, LinkSheet.Link.X) }
                 go("coffee", "Buy Me a Coffee", "coffee", 0xFFF0B429, { "buymeacoffee.com/theglassmaker" }) { s.over = LinkSheet(s, LinkSheet.Link.COFFEE) }
                 CrashLog.last(s.context)?.let { head("Last Problem"); note("${it.time}. A photo of this is all that’s needed to fix it."); it.summary.lines().take(9).forEach { l -> note(l.trim().take(150)) } }
-                head("Thanks To"); note("Google Sans, Figtree and Newsreader, under the SIL Open Font License, and Material Symbols, under Apache 2.0. The sounds are made from Google’s Material Design product sounds, under CC BY 4.0. Weather from Open-Meteo. The picture of the day is Bing’s."); note("Glass family apps sharing with this TV: " + Family.sharers(s.context).keys.mapNotNull { s.scene.apps[it]?.let(store::labelOf) }.ifEmpty { listOf("none yet") }.joinToString(", ") + ".")
+                head("Thanks To"); note("Google Sans, Figtree and Newsreader, under the SIL Open Font License, and Material Symbols, under Apache 2.0. The sounds are made from Google’s Material Design product sounds, under CC BY 4.0. Weather from Open-Meteo. The picture of the day is Bing’s.")
             }
         }
+        for (e in out) if (e.kind == Look2.ROW) items.firstOrNull { it.id == e.id }?.let { was -> val off = was.y + was.lag.v - e.y; if (off != 0f) e.lag.from(off) }
         val old = here.id; items = out; words = said; foot = y; if (here !is Section) { val same = out.firstOrNull { it.id == old }; if (same != null) { here = same; same.f.jump(1f) } else { here = tab; tab.f.to = 1f } }
-        sy.to = clamp(sy.to, 0f, max(0f, foot + 40 - Painter.TALL)); s.wake()
+        val moving = here as? Entry; if (carrying != null && moving != null) follow(moving) else sy.to = clamp(sy.to, 0f, max(0f, foot + 40 - Painter.TALL)); s.wake()
     }
+
+    /** The rows there are to arrange. Only a TV with inputs has a row of them. */
+    private fun shown() = s.store.layout.rows.filter { it.kind != RowKind.Inputs || s.store.inputs.isNotEmpty() }
 
     private var today: String? = null
     /** A show to stand for all of them, and one of the pictures on this TV. */
@@ -202,7 +211,7 @@ class SettingsPage private constructor(private val s: Stage, open: String) : Pag
     @Volatile private var picked: String? = null
     private var looked = false
     private fun photo(): String? { if (!looked && LocalPictures.hasPermission(s.context)) { looked = true; s.helpers.execute { picked = LocalPictures.photos(s.context).firstOrNull()?.uri; s.wake() } }; return picked }
-    private fun emptyWhy(k: RowKind): String = if (s.scene.rows.any { r -> when (k) { RowKind.TopRow -> r.dock; RowKind.ContinueWatching -> r.id == "watching"; RowKind.Featured -> r.id == "featured"; RowKind.Family -> r.id.startsWith("f:"); RowKind.Listening -> r.id.startsWith("l:"); RowKind.Inputs -> r.id == "inputs"; RowKind.AllApps -> r.grid >= 0; else -> r.id == k.name } } || s.store.layout.rows.none { it.kind == k && it.visible }) "" else "Nothing in it yet"
+    private fun emptyWhy(k: RowKind): String = if (s.scene.rows.any { r -> when (k) { RowKind.TopRow -> r.dock; RowKind.ContinueWatching -> r.id == "watching"; RowKind.Listening -> r.id == Scene.LISTENING; RowKind.Inputs -> r.id == "inputs"; RowKind.AllApps -> r.grid >= 0; else -> r.id == k.name } } || s.store.layout.rows.none { it.kind == k && it.visible }) "" else "Nothing in it yet"
 
     private fun lock() {
         val l = s.store.layoutStore
@@ -227,7 +236,7 @@ class SettingsPage private constructor(private val s: Stage, open: String) : Pag
     private fun badge(mark: String, color: Int, x: Float, y: Float) { s.g.piece(x, y, 28f, 28f, 14f, color); s.type.mark(mark, 16f, x + 14, y + 14, -1) }
 
     private fun entry(it: Entry, y0: Float, card: Int, body: Float) {
-        val g = s.g; val t = s.type; val c = s.back.shown; val d = s.back.dark; val x = it.x; val y = it.y - y0; val f = it.f.v; if (y > Painter.TALL + 20 || y + it.h < -40) return
+        val g = s.g; val t = s.type; val c = s.back.shown; val d = s.back.dark; val x = it.x; val y = it.y + it.lag.v - y0; val f = it.f.v; if (y > Painter.TALL + 20 || y + it.h < -40) return
         when (it.kind) {
             Look2.OPTION -> { val i = s.button(x, y, it.w, it.h, 18f, f, it.on(), 1f, c.ink); t.say(it.name, Face.BOLD, 13f, x + it.w / 2, y + 22.6f, i, align = Type.Align.CENTER) }
             Look2.TILE, Look2.SMALL -> {
@@ -257,7 +266,7 @@ class SettingsPage private constructor(private val s: Stage, open: String) : Pag
 
     override fun press(p: Press) {
         val h = here; val c = carrying
-        if (c != null) { s.hear(if (p.dy != 0) Sound.MOVE else if (p.arrow) Sound.EDGE else Sound.DROP); if (p.dy != 0) s.host.main { it.layoutStore.moveRow(c, p.dy) } else if (p == Press.OK || p == Press.BACK || p == Press.HOLD) { carrying = null; s.wake() }; return }
+        if (c != null) { s.hear(if (p.dy != 0) Sound.MOVE else if (p.arrow) Sound.EDGE else Sound.DROP); if (p.dy != 0) { val all = shown().map { it.kind }; s.host.main { it.layoutStore.moveRow(c, p.dy, all) } } else if (p == Press.OK || p == Press.BACK || p == Press.HOLD) { carrying = null; s.wake() }; return }
         when {
             p == Press.HOME || p == Press.CONTROL -> leave(s) { s.home.first(); if (p == Press.CONTROL) s.over = ControlCenter(s) }
             p == Press.BACK -> if (h is Section) leave(s) else land(tab)
@@ -274,15 +283,18 @@ class SettingsPage private constructor(private val s: Stage, open: String) : Pag
         // Going over the kinds of sound, each is heard in its own.
         val of = if (it is Entry && it.id.startsWith("k:")) SoundKind.entries.first { k -> it.id == "k:$k" } else null; if (of != null) s.hear(Sound.NONE)
         here.f.to = 0f; here = it; it.f.to = 1f; s.landed(it.name, it.x + it.w / 2, it.w, it.h); if (of != null) s.sound(Sound.MOVE, of)
-        if (it is Entry) { val top = items.first(); sy.to = if (it.y <= top.y + 1) 0f else clamp(it.y - (Painter.TALL - it.h) / 2, 0f, max(0f, foot + 40 - Painter.TALL)) }
+        if (it is Entry) follow(it)
     }
+
+    /** Keeps [it] in sight: in the middle, where there's enough above and below it for that. */
+    private fun follow(it: Entry) { sy.to = if (it.y <= items.first().y + 1) 0f else clamp(it.y - (Painter.TALL - it.h) / 2, 0f, max(0f, foot + 40 - Painter.TALL)) }
 
     fun close() { s.changed = {}; stills.forget() }
 
     companion object {
         private const val L = 306f
         private const val WD = 600f
-        private val MARKS = listOf("home", "watch", "note", "star", "family", "movie", "headphones", "game", "apps", "input")
+        private val MARKS = listOf("home", "watch", "note", "movie", "headphones", "game", "apps", "input")
         private val HEARD = intArrayOf(R.drawable.sound_droplet, R.drawable.sound_pebble, R.drawable.sound_velvet)
         private val COLORS = longArrayOf(0xFF2F7BF6, 0xFFE5484D, 0xFFB05CE8, 0xFFF0B429, 0xFF3F9A86, 0xFF5E6AD2)
 
