@@ -263,6 +263,10 @@ all under the SIL Open Font License (see GOOGLE-SANS-OFL.txt, FIGTREE-OFL.txt an
 NEWSREADER-OFL.txt). Google Sans is a trademark of Google; GlassTV isn't
 affiliated with Google.
 
+The Material Glass look started from [Rikin Marfatia](https://x.com/heyrikin)'s
+[Material Glass](https://github.com/Rahkeen/MaterialGlass), his blend of
+Material 3 Expressive and glass. GlassTV has its own code for it.
+
 Most of its symbols are
 [Material Symbols](https://github.com/google/material-design-icons) by Google,
 under the Apache License 2.0 (see MATERIAL-SYMBOLS-LICENSE.txt).
